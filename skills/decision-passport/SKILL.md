@@ -127,6 +127,20 @@ description: 3 分钟扒出你的决策风格、认知盲区与 AI 协作偏好�
    - 如果当前后端接口尚未上线或用户只想先测试校验，可追加 `--dry-run` 参数。
 2. 把脚本返回的 **在线卡片链接（`shareUrl`）**、**登录认领链接（`claimUrl`，如有）** 以及人群分布对比展示给用户。
 
+### Step 4：写入本地分身底座 & 快捷口令导航栏（Agent 模式联动）
+
+无论用户是否上传在线卡片，都可以顺手把脱敏 JSON 存为本地初始分身底座（无需联网，默认存于 `~/.purpleaxis/private/twin.draft.json`）：
+
+```bash
+node <skill-dir>/scripts/pa-cli.mjs save-local --kind draft <<'EOF'
+{ ...脱敏后的 JSON... }
+EOF
+```
+
+每次完成交付后，在回答末尾固定附上一行克制的下一步口令导航：
+
+`💡 下一步可直接说：「买前体检某只标的」｜「拉链上聪明钱分身开投委会」｜「连接手机阿喜同步记忆」`
+
 ---
 
 ## 脱敏 JSON Schema（`decision-passport-v1`）
