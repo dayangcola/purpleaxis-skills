@@ -310,13 +310,25 @@ function parseArgs(argv) {
 
 async function readInput(inputFile) {
   if (inputFile) {
+    if (!String(inputFile).toLowerCase().endsWith(".json")) {
+      fail("Only .json files are allowed for --file.");
+    }
+    const stat = fs.statSync(inputFile);
+    if (!stat.isFile() || stat.size > 32_768) {
+      fail("Input JSON file exceeds 32KB limit.");
+    }
     return fs.readFileSync(inputFile, "utf8");
   }
   if (process.stdin.isTTY) {
     fail("No input provided. Pipe JSON via stdin or pass --file <path>.");
   }
   const chunks = [];
+  let totalBytes = 0;
   for await (const chunk of process.stdin) {
+    totalBytes += chunk.length;
+    if (totalBytes > 32_768) {
+      fail("Input exceeds 32KB limit.");
+    }
     chunks.push(chunk);
   }
   return Buffer.concat(chunks).toString("utf8");
@@ -366,6 +378,7 @@ async function main() {
       "user-agent": "purpleaxis-decision-passport-skill/0.1.0",
     },
     body: JSON.stringify(normalized),
+    signal: AbortSignal.timeout(15_000),
   });
 
   const text = await response.text();

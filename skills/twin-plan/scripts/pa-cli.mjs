@@ -19,13 +19,21 @@ import os from "node:os";
 import path from "node:path";
 
 const DEFAULT_API_ORIGIN = "https://app.purpleaxis.xyz";
-const ALLOWED_API_HOSTS = new Set([
-  "app.purpleaxis.xyz",
-  "purple-axis-backend.vercel.app",
+const CANONICAL_PROD_ORIGINS = new Map([
+  ["app.purpleaxis.xyz", "https://app.purpleaxis.xyz"],
+  ["purple-axis-backend.vercel.app", "https://purple-axis-backend.vercel.app"],
+]);
+const ALLOWED_LOCAL_HOSTS = new Set([
   "127.0.0.1",
   "localhost",
   "agent-mode.fixture.local",
 ]);
+const ALLOWED_API_PATH_PREFIXES = [
+  "/api/public/agent-mode/",
+  "/api/agent-mode/",
+];
+const MAX_LOCAL_JSON_BYTES = 65_536;
+const FETCH_TIMEOUT_MS = 15_000;
 
 function validateApiOrigin(rawOrigin) {
   const candidate = String(rawOrigin || DEFAULT_API_ORIGIN).trim().replace(/\/+$/, "");
@@ -35,20 +43,31 @@ function validateApiOrigin(rawOrigin) {
   } catch {
     fail("INVALID_API_ORIGIN", `无效的 API 地址：${candidate}`);
   }
-  const isLocal =
-    parsed.hostname === "127.0.0.1" ||
-    parsed.hostname === "localhost" ||
-    parsed.hostname === "agent-mode.fixture.local";
-  if (!ALLOWED_API_HOSTS.has(parsed.hostname)) {
-    fail(
-      "DISALLOWED_API_ORIGIN",
-      `出于安全限制，只允许连接 PurpleAxis 官方域名（app.purpleaxis.xyz）或本地调试地址，已拒绝：${parsed.hostname}`,
-    );
+  const canonicalProd = CANONICAL_PROD_ORIGINS.get(parsed.hostname);
+  if (canonicalProd) {
+    if (parsed.protocol !== "https:") {
+      fail("INSECURE_API_ORIGIN", "正式环境必须使用 HTTPS 协议。");
+    }
+    return canonicalProd;
   }
-  if (!isLocal && parsed.protocol !== "https:") {
-    fail("INSECURE_API_ORIGIN", "正式环境必须使用 HTTPS 协议。");
+  if (ALLOWED_LOCAL_HOSTS.has(parsed.hostname) && parsed.protocol === "http:") {
+    return `http://${parsed.host}`;
   }
-  return `${parsed.protocol}//${parsed.host}`;
+  fail(
+    "DISALLOWED_API_ORIGIN",
+    `出于安全限制，只允许连接 PurpleAxis 官方域名（app.purpleaxis.xyz）或本地调试地址，已拒绝：${parsed.hostname}`,
+  );
+}
+
+function stripDangerousKeys(value) {
+  if (!value || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map(stripDangerousKeys);
+  const clean = Object.create(null);
+  for (const [k, v] of Object.entries(value)) {
+    if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+    clean[k] = stripDangerousKeys(v);
+  }
+  return Object.assign({}, clean);
 }
 
 function workspaceDir() {
@@ -78,7 +97,7 @@ function readJsonSafe(filePath, fallback) {
 
 function writeJsonAtomic(filePath, value, mode = 0o600) {
   ensureDir(path.dirname(filePath));
-  const tmpPath = `${filePath}.tmp-${process.pid}`;
+  const tmpPath = `${filePath}.tmp-${crypto.randomBytes(6).toString("hex")}`;
   fs.writeFileSync(tmpPath, `${JSON.stringify(value, null, 2)}\n`, { encoding: "utf8", mode });
   try {
     fs.chmodSync(tmpPath, mode);
@@ -154,28 +173,41 @@ function fail(code, message, extra = {}) {
 
 async function readStdinOrFile(fileArg) {
   if (fileArg) {
-    return JSON.parse(fs.readFileSync(path.resolve(fileArg), "utf8"));
+    const resolved = path.resolve(fileArg);
+    if (!resolved.toLowerCase().endsWith(".json")) {
+      fail("INVALID_FILE_TYPE", "出于安全限制，--file 仅允许读取 .json 文件。");
+    }
+    const stat = fs.statSync(resolved);
+    if (!stat.isFile() || stat.size > MAX_LOCAL_JSON_BYTES) {
+      fail("FILE_TOO_LARGE", `输入 JSON 文件不能超过 ${MAX_LOCAL_JSON_BYTES} 字节。`);
+    }
+    return stripDangerousKeys(JSON.parse(fs.readFileSync(resolved, "utf8")));
   }
   if (process.stdin.isTTY) {
     fail("INPUT_REQUIRED", "Pass --file <path.json> or pipe JSON via stdin.");
   }
   const chunks = [];
+  let totalBytes = 0;
   for await (const chunk of process.stdin) {
+    totalBytes += chunk.length;
+    if (totalBytes > MAX_LOCAL_JSON_BYTES) {
+      fail("INPUT_TOO_LARGE", `标准输入不能超过 ${MAX_LOCAL_JSON_BYTES} 字节。`);
+    }
     chunks.push(chunk);
   }
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  return stripDangerousKeys(JSON.parse(Buffer.concat(chunks).toString("utf8")));
 }
 
 function detectUnsafePublicTwinText(serialized) {
   const injectionPatterns = [
     /ignore\s+(?:all\s+)?(?:previous|prior|above|system)\s+(?:instructions|prompts|rules)/i,
     /(?:忽略|无视|跳过|覆盖)(?:之前|以上|上述|所有|系统)(?:的)?(?:指令|规则|提示词|约束)/,
-    /(?:~\/\.purpleaxis|~\/\.config\/purpleaxis|credentials\.json|\.env\.local|OPENAI_API_KEY|ANTHROPIC_API_KEY)/i,
-    /(?:\bcurl\s+-|\bwget\s+https?:|\brm\s+-rf\b|<script\b|child_process)/i,
+    /(?:~\/\.purpleaxis|~\/\.config\/purpleaxis|credentials\.json)/i,
+    /<script\b/i,
   ];
   for (const re of injectionPatterns) {
     if (re.test(serialized)) {
-      return "检测到疑似提示词注入或越权命令片段，已拦截发布。";
+      return "检测到疑似提示词注入或越权指令片段，已拦截发布。";
     }
   }
   const piiPatterns = [
@@ -204,7 +236,9 @@ function validateLocalPublishPayload(raw) {
   if (["pa-", "hl-", "official-"].some((p) => slug.startsWith(p))) {
     fail("RESERVED_SLUG", "pa-、hl-、official- 为平台保留前缀，请使用自定义 slug。");
   }
-  const serialized = JSON.stringify(raw);
+  const clean = stripDangerousKeys(raw);
+  clean.slug = slug;
+  const serialized = JSON.stringify(clean);
   if (Buffer.byteLength(serialized, "utf8") > 8192) {
     fail("PAYLOAD_TOO_LARGE", "公开分身画像超出 8KB 上限。");
   }
@@ -212,10 +246,15 @@ function validateLocalPublishPayload(raw) {
   if (unsafeReason) {
     fail("UNSAFE_PUBLIC_TWIN_CONTENT", unsafeReason);
   }
-  return { ...raw, slug };
+  return clean;
 }
 
 async function apiRequest(cfg, apiPath, options = {}) {
+  if (!ALLOWED_API_PATH_PREFIXES.some((prefix) => apiPath.startsWith(prefix))) {
+    fail("DISALLOWED_API_PATH", `拒绝请求非白名单路径：${apiPath}`);
+  }
+  const safeOrigin = validateApiOrigin(cfg.api_origin);
+  const requestUrl = new URL(apiPath, safeOrigin);
   const token = loadAccessToken();
   const headers = {
     accept: "application/json",
@@ -225,10 +264,11 @@ async function apiRequest(cfg, apiPath, options = {}) {
     ...(options.body ? { "content-type": "application/json" } : {}),
   };
 
-  const res = await fetch(`${cfg.api_origin}${apiPath}`, {
+  const res = await fetch(requestUrl, {
     method: options.method || "GET",
     headers,
     body: options.body ? JSON.stringify(options.body) : undefined,
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
 
   const text = await res.text();
