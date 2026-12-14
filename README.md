@@ -73,7 +73,7 @@ cp -R purpleaxis-skills/skills/decision-passport purpleaxis-skills/skills/trade-
 
 - **官方域名硬白名单**：`pa-cli.mjs` 与 `publish-passport.mjs` 仅允许连接 `https://app.purpleaxis.xyz`（及本地开发调试回环地址），拒绝任意第三方外网域名。
 - **免配明文 API Key**：需要绑定账号时，弹出浏览器短链用 **Google 或邮箱一键确认**；受限凭证以 `0600` 权限独立存于 `~/.config/purpleaxis/credentials.json`（与云盘工作区物理隔离）。
-- **双模式隐私开关**：默认开启确认后同步；重隐私用户可随时运行 `node <skill-dir>/scripts/pa-cli.mjs config --privacy local_only` 切为纯本地/自有云盘模式。
+- **双模式隐私开关**：未登录时默认 `local_only` 纯本地保存（绝不后台上传）；绑定账号后默认启用确认式同步（`cloud_sync`）以联通手机阿喜，也可随时运行 `node <skill-dir>/scripts/pa-cli.mjs config --privacy local_only` 锁回纯本地/自有云盘模式。
 - **公开发布双重安检**：公开分身画像（`twin-card-v1`）在本地与服务端均经过严格 Schema 白名单、PII 敏感信息拦截与防提示词注入（Prompt Injection）清洗，且必须经用户本人查看 `--dry-run` 全文确认后才上传托管，随时可一键下架。
 
 ## License

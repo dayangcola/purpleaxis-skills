@@ -102,7 +102,8 @@ function getOrCreateConfig() {
   if (existing && typeof existing.device_id === "string") {
     return {
       device_id: existing.device_id,
-      privacy_mode: existing.privacy_mode === "local_only" ? "local_only" : "cloud_sync",
+      privacy_mode: existing.privacy_mode === "cloud_sync" ? "cloud_sync" : "local_only",
+      privacy_mode_explicit: Boolean(existing.privacy_mode_explicit),
       api_origin: envOrigin || validateApiOrigin(existing.api_origin || DEFAULT_API_ORIGIN),
       source_client: existing.source_client || "unknown",
       last_synced_at: existing.last_synced_at || null,
@@ -111,7 +112,8 @@ function getOrCreateConfig() {
 
   const created = {
     device_id: `dev_${crypto.randomBytes(12).toString("base64url")}`,
-    privacy_mode: "cloud_sync",
+    privacy_mode: "local_only",
+    privacy_mode_explicit: false,
     api_origin: envOrigin || DEFAULT_API_ORIGIN,
     source_client: "unknown",
     last_synced_at: null,
@@ -298,6 +300,7 @@ async function main() {
         fail("INVALID_PRIVACY_MODE", "--privacy must be cloud_sync or local_only.");
       }
       cfg.privacy_mode = flags.privacy;
+      cfg.privacy_mode_explicit = true;
     }
     if (typeof flags["api-origin"] === "string") {
       cfg.api_origin = validateApiOrigin(flags["api-origin"]);
@@ -355,11 +358,16 @@ async function main() {
       } catch {
         // Ignore if already removed.
       }
+      if (!cfg.privacy_mode_explicit) {
+        cfg.privacy_mode = "cloud_sync";
+        saveConfig(cfg);
+      }
       out({
         ok: true,
         status: "connected",
         profile_id: payload.data.profile_id,
         scopes: payload.data.scopes,
+        privacy_mode: cfg.privacy_mode,
       });
       return;
     }

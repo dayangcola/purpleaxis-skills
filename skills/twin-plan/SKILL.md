@@ -15,8 +15,9 @@ description: 持仓计划管理、到期复盘提炼、本地工作区（可放�
 
 1. **私有数据双模式由用户掌控**：
    - 本地工作区默认位于 `~/.purpleaxis/`（用户也可通过环境变量 `PURPLEAXIS_HOME` 将其设在自己的 iCloud Drive / Google Drive / 个人网盘同步目录中）。
-   - 默认模式 `cloud_sync`：经用户确认的记忆与持仓计划可双向同步至紫色轴线云端（直通手机阿喜看板与到期复盘提醒）。
-   - 纯本地模式 `local_only`：用户随时可运行 `node <skill-dir>/scripts/pa-cli.mjs config --privacy local_only`，此后任何私密记忆与持仓计划只写本机/个人云盘，绝不上传云端。
+   - 未登录时默认 `local_only`（纯本地保存，绝不外传）；
+   - 绑定账号后默认开启 `cloud_sync`：经用户确认的记忆与持仓计划可双向同步至紫色轴线云端（直通手机阿喜看板与到期复盘提醒）；
+   - 随时可运行 `node <skill-dir>/scripts/pa-cli.mjs config --privacy local_only` 锁回纯本地模式，此后任何私密记忆与持仓计划只写本机/个人云盘，绝不上传云端。
 2. **公开发布硬边界**：
    - 若用户希望自己的分身在紫色轴线网络**公开发布并被他人检索/拉进投委会调用**，公开部分的脱敏画像（`twin-card.json`）必须存储在紫色轴线后端并经过安全过滤。
    - **未经用户肉眼核对 `--dry-run` 输出的完整脱敏 JSON 并明确点头，严禁执行正式发布命令！**
