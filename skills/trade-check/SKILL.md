@@ -19,7 +19,7 @@ description: 买前/加仓前反人性风控体检与牛熊历史案例镜像降
 先运行一次本地状态检查（零联网）：
 
 ```bash
-node <skill-dir>/scripts/pa-cli.mjs status
+node <skill-dir>/scripts/local-store.mjs status
 ```
 
 - 如果用户已经带着具体标的/想法来（如“我想半仓抄底某腰斩股”），**不要打断他去做问卷**——直接进入 Step 1 帮他审这笔单子，审完顺手把暴露出的习惯存为他的初始分身草稿！

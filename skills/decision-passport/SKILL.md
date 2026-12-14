@@ -135,7 +135,7 @@ description: 3 分钟扒出你的决策风格、认知盲区与 AI 协作偏好�
 无论用户是否上传在线卡片，都可以顺手把脱敏 JSON 存为本地初始分身底座（无需联网，默认存于 `~/.purpleaxis/private/twin.draft.json`）：
 
 ```bash
-node <skill-dir>/scripts/pa-cli.mjs save-local --kind draft <<'EOF'
+node <skill-dir>/scripts/local-store.mjs save-local --kind draft <<'EOF'
 { ...脱敏后的 JSON... }
 EOF
 ```

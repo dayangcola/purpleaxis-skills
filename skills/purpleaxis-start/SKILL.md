@@ -17,13 +17,13 @@ description: 紫色轴线（PurpleAxis）新手欢迎问候、快速上手分流
 
 ### Step 0：静默识别新用户 vs 老朋友（零联网）
 
-先静默运行一次本地状态检查：
+先静默运行一次纯本地只读状态检查（零网络请求、零写入）：
 
 ```bash
-node <skill-dir>/scripts/pa-cli.mjs status
+node <skill-dir>/scripts/workspace-status.mjs
 ```
 
-- 如果 `local_counts.plans > 0` 或 `has_initial_twin_draft: true`，再静默读取 `~/.purpleaxis/private/plans.json` 了解用户最近保存的标的与复盘日期，走 **分支 B（老朋友回归）**；
+- 如果 `local_counts.plans > 0` 或 `has_initial_twin_draft: true`，直接使用返回的 `active_plans`（标的与复盘日期），走 **分支 B（老朋友回归）**；
 - 否则走 **分支 A（新用户首次问候）**。
 
 ---
@@ -31,7 +31,7 @@ node <skill-dir>/scripts/pa-cli.mjs status
 ### 分支 A：新用户首次问候（15 秒破冰，4 选 1）
 
 先用 2 句话简短打消顾虑：
-> **欢迎来到紫色轴线——你的冷静投资风控外脑。**  
+> **欢迎来到紫色轴线——你的冷静投资风控外脑。**
 > 我不替你喊单、不碰资金；你聊的仓位和纠结默认只保存在你的电脑本地，绝不偷偷上传。
 
 紧接着**优先调用宿主提供的交互式提问工具**（例如 `AskUserQuestion` / `ask_question`）弹出下面 4 个可点击选项；若宿主不支持交互卡片，则输出紧凑的 `1 / 2 / 3 / 4` 选项让用户回一个数字即可：

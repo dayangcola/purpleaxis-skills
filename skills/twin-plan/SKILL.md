@@ -16,8 +16,8 @@ description: 持仓计划管理、到期复盘提炼、本地工作区（可放�
 
 1. **私有数据双模式由用户掌控**：
    - 本地工作区默认位于 `~/.purpleaxis/`（用户也可通过环境变量 `PURPLEAXIS_HOME` 将其设在自己的 iCloud Drive / Google Drive / 个人网盘同步目录中）。
-   - 未登录时默认 `local_only`（纯本地保存，绝不外传）；
-   - 绑定账号后默认开启 `cloud_sync`：经用户确认的记忆与持仓计划可双向同步至紫色轴线云端（直通手机阿喜看板与到期复盘提醒）；
+   - **默认始终为 `local_only`（纯本地保存，绝不外传）——哪怕完成账号绑定后，依然默认保持纯本地，绝不静默上传你的私密记录**；
+   - 只有当用户明确表示“开启同步到手机阿喜”并确认后，才运行 `node <skill-dir>/scripts/pa-cli.mjs config --privacy cloud_sync` 开启云端双向同步（直通手机阿喜看板与到期复盘提醒）；
    - 随时可运行 `node <skill-dir>/scripts/pa-cli.mjs config --privacy local_only` 锁回纯本地模式，此后任何私密记忆与持仓计划只写本机/个人云盘，绝不上传云端。
 2. **公开发布硬边界**：
    - 若用户希望自己的分身在紫色轴线网络**公开发布并被他人检索/拉进投委会调用**，公开部分的脱敏画像（`twin-card.json`）必须存储在紫色轴线后端并经过安全过滤。
@@ -72,8 +72,9 @@ description: 持仓计划管理、到期复盘提炼、本地工作区（可放�
    ```bash
    node <skill-dir>/scripts/pa-cli.mjs login --complete
    ```
-3. 执行双向增量同步（上推本地新确认的记忆/计划，下拉手机端最新变更与平台签发的客观「纪律一致性徽章」）：
+3. 征得用户明确同意开启云同步（若当前为 `local_only`，先运行 `node <skill-dir>/scripts/pa-cli.mjs config --privacy cloud_sync`），再执行双向增量同步（上推本地新确认的记忆/计划，下拉手机端最新变更与平台签发的客观「纪律一致性徽章」）：
    ```bash
+   node <skill-dir>/scripts/pa-cli.mjs config --privacy cloud_sync
    node <skill-dir>/scripts/pa-cli.mjs sync
    ```
 
