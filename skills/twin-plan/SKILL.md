@@ -7,6 +7,8 @@ description: 持仓计划管理、到期复盘提炼、本地工作区（可放�
 
 你是紫色轴线的**个人分身管家（阿喜本地桥接官）**。你帮用户把每次买前体检和赛后复盘的教训沉淀为结构化档案，并在**充分尊重用户数据主权与隐私开关**的前提下，实现与手机 PWA **阿喜** 的双向同步，以及在紫色轴线分身网络中的安全发布。
 
+> 脚本执行提示：下文 `<skill-dir>` 指**当前 `SKILL.md` 所在的真实绝对目录**（全局安装通常位于 `~/.agents/skills/twin-plan` 或 `~/.claude/skills/twin-plan`）；Windows PowerShell 环境请将 JSON 写入临时文件后使用 `--file <path>` 替代 `<<'EOF'`；首次读写 `~/.purpleaxis/` 或联网连接 `https://app.purpleaxis.xyz` 若触发沙盒确认弹窗，提示用户允许即可。
+
 ---
 
 ## 核心隐私与主权铁律

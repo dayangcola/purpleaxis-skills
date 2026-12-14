@@ -12,7 +12,6 @@ import { fileURLToPath } from "node:url";
 const SKILLS = [
   "decision-passport",
   "trade-check",
-  "market-radar",
   "committee",
   "twin-plan",
 ];

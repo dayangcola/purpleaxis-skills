@@ -18,9 +18,38 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const DEFAULT_API_ORIGIN = (
-  process.env.PURPLEAXIS_API_ORIGIN || "https://app.purpleaxis.xyz"
-).replace(/\/+$/, "");
+const DEFAULT_API_ORIGIN = "https://app.purpleaxis.xyz";
+const ALLOWED_API_HOSTS = new Set([
+  "app.purpleaxis.xyz",
+  "purple-axis-backend.vercel.app",
+  "127.0.0.1",
+  "localhost",
+  "agent-mode.fixture.local",
+]);
+
+function validateApiOrigin(rawOrigin) {
+  const candidate = String(rawOrigin || DEFAULT_API_ORIGIN).trim().replace(/\/+$/, "");
+  let parsed;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    fail("INVALID_API_ORIGIN", `无效的 API 地址：${candidate}`);
+  }
+  const isLocal =
+    parsed.hostname === "127.0.0.1" ||
+    parsed.hostname === "localhost" ||
+    parsed.hostname === "agent-mode.fixture.local";
+  if (!ALLOWED_API_HOSTS.has(parsed.hostname)) {
+    fail(
+      "DISALLOWED_API_ORIGIN",
+      `出于安全限制，只允许连接 PurpleAxis 官方域名（app.purpleaxis.xyz）或本地调试地址，已拒绝：${parsed.hostname}`,
+    );
+  }
+  if (!isLocal && parsed.protocol !== "https:") {
+    fail("INSECURE_API_ORIGIN", "正式环境必须使用 HTTPS 协议。");
+  }
+  return `${parsed.protocol}//${parsed.host}`;
+}
 
 function workspaceDir() {
   return process.env.PURPLEAXIS_HOME
@@ -67,11 +96,14 @@ function getOrCreateConfig() {
 
   const cfgPath = path.join(ws, "config.json");
   const existing = readJsonSafe(cfgPath, null);
+  const envOrigin = process.env.PURPLEAXIS_API_ORIGIN
+    ? validateApiOrigin(process.env.PURPLEAXIS_API_ORIGIN)
+    : null;
   if (existing && typeof existing.device_id === "string") {
     return {
       device_id: existing.device_id,
       privacy_mode: existing.privacy_mode === "local_only" ? "local_only" : "cloud_sync",
-      api_origin: (existing.api_origin || DEFAULT_API_ORIGIN).replace(/\/+$/, ""),
+      api_origin: envOrigin || validateApiOrigin(existing.api_origin || DEFAULT_API_ORIGIN),
       source_client: existing.source_client || "unknown",
       last_synced_at: existing.last_synced_at || null,
     };
@@ -80,7 +112,7 @@ function getOrCreateConfig() {
   const created = {
     device_id: `dev_${crypto.randomBytes(12).toString("base64url")}`,
     privacy_mode: "cloud_sync",
-    api_origin: DEFAULT_API_ORIGIN,
+    api_origin: envOrigin || DEFAULT_API_ORIGIN,
     source_client: "unknown",
     last_synced_at: null,
   };
@@ -268,7 +300,7 @@ async function main() {
       cfg.privacy_mode = flags.privacy;
     }
     if (typeof flags["api-origin"] === "string") {
-      cfg.api_origin = flags["api-origin"].replace(/\/+$/, "");
+      cfg.api_origin = validateApiOrigin(flags["api-origin"]);
     }
     saveConfig(cfg);
     out({ ok: true, config: cfg });

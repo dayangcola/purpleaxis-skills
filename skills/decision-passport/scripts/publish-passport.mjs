@@ -17,6 +17,32 @@ import fs from "node:fs";
 const DEFAULT_ENDPOINT =
   "https://app.purpleaxis.xyz/api/public/skill-passport";
 
+const ALLOWED_ENDPOINT_HOSTS = new Set([
+  "app.purpleaxis.xyz",
+  "purple-axis-backend.vercel.app",
+  "127.0.0.1",
+  "localhost",
+]);
+
+function validateEndpointUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl || DEFAULT_ENDPOINT).trim());
+  } catch {
+    fail(`Invalid endpoint URL: ${rawUrl}`);
+  }
+  const isLocal = parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost";
+  if (!ALLOWED_ENDPOINT_HOSTS.has(parsed.hostname)) {
+    fail(
+      `Disallowed endpoint host "${parsed.hostname}". Only official PurpleAxis endpoints or localhost are permitted.`,
+    );
+  }
+  if (!isLocal && parsed.protocol !== "https:") {
+    fail("Non-local endpoint must use HTTPS.");
+  }
+  return parsed.toString();
+}
+
 const ENUMS = {
   schema_version: new Set(["decision-passport-v1"]),
   source_client: new Set([
@@ -332,7 +358,8 @@ async function main() {
     return;
   }
 
-  const response = await fetch(args.endpoint, {
+  const targetEndpoint = validateEndpointUrl(args.endpoint);
+  const response = await fetch(targetEndpoint, {
     method: "POST",
     headers: {
       "content-type": "application/json",

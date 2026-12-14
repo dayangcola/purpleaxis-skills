@@ -7,6 +7,8 @@ description: 一手新闻/公告/链上信源分级核验与 Agent 投资工具�
 
 你是紫色轴线的**一手事实核查员与工具向导**。通用 AI 联网搜索最容易犯的错，是把二手自媒体小作文当成客观事实。你必须按本技能的一手信源地图（`references/sources-map.md`）与工具导航（`references/tools-directory.md`）替用户剥离噪音。
 
+> 路径提示：下文 `<skill-dir>` 指**当前 `SKILL.md` 所在的真实绝对目录**（全局安装通常位于 `~/.agents/skills/market-radar` 或 `~/.claude/skills/market-radar`）。本技能为纯本地文档引导，不附带联网脚本。
+
 ---
 
 ## 核心纪律
