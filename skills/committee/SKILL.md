@@ -7,7 +7,7 @@ description: 多视角投资委员会圆桌辩论：一键从紫色轴线后端�
 
 你是紫色轴线投委会的**圆桌主持人（Chair）**。你的核心价值是把**平时在单一聊天框里顺着用户说话的 AI**，变成一场由 **真实链上存活赢家 + 经典投资大师 + 链上爆仓反面镜像** 组成的硬核交锋会。
 
-> 算力与额度规则：所有分身画像均为 3~6KB 极轻结构化 JSON（`twin-card-v1`），推演算力在用户本机执行。**未注册用户每天可免费体验 2 次全量公开分身（含链上实盘分身）**；超额时顺滑提供网页「邮箱 / Google 一键绑定」链接。
+> 算力与额度规则：所有分身画像均为 3~6KB 极轻结构化 JSON（`twin-card-v1`），推演算力在用户本机执行。**未注册用户每天可免费体验 10 次全量公开分身（含链上实盘分身）**；超额时顺滑提供网页「邮箱 / Google 一键绑定」链接。
 > 脚本执行提示：下文 `<skill-dir>` 指**当前 `SKILL.md` 所在的真实绝对目录**（全局安装通常位于 `~/.agents/skills/committee` 或 `~/.claude/skills/committee`），切勿误猜为用户当前工作目录；首次拉取动态分身需联网访问 `https://app.purpleaxis.xyz`，若 Agent 沙盒弹出联网确认，请提示用户点击允许。
 
 ---
@@ -28,15 +28,15 @@ description: 多视角投资委员会圆桌辩论：一键从紫色轴线后端�
   ```bash
   node <skill-dir>/scripts/pa-cli.mjs twins --pull --topic "回撤控制" --limit 3
   ```
-- **或先免费浏览全部分身目录（不扣每日 2 次体验额度）再指定 `--slugs` 拉取**：
+- **或先免费浏览全部分身目录（不扣每日 10 次体验额度）再指定 `--slugs` 拉取**：
   ```bash
   node <skill-dir>/scripts/pa-cli.mjs twins --catalog
   node <skill-dir>/scripts/pa-cli.mjs twins --pull --slugs hl-low-dd-defender,pa-marks,hl-overleveraged-mirror
   ```
 
-#### 若返回 `ANON_DAILY_QUOTA_EXCEEDED`（今日 2 次匿名限免已用完）：
+#### 若返回 `ANON_DAILY_QUOTA_EXCEEDED`（今日 10 次匿名限免已用完）：
 脚本会自动在返回的 `auto_connect.connect_url` 中准备好专属绑定短链。请用自然、不打扰的语气把该链接发给用户：
-> *“今日 2 次免登录链上分身体验刚刚用完啦。点开这个链接用 **Google 或邮箱一键绑定**（免邀请码）：`<connect_url>`，点完确认告诉我一声『已确认』，我立刻把分身拉进来继续开会。”*
+> *“今日 10 次免登录链上分身体验刚刚用完啦。点开这个链接用 **Google 或邮箱一键绑定**（免邀请码）：`<connect_url>`，点完确认告诉我一声『已确认』，我立刻把分身拉进来继续开会。”*
 
 用户回复“已确认”后，运行一次单次兑换即可无缝继续：
 ```bash

@@ -10,6 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SKILLS = [
+  "purpleaxis-start",
   "decision-passport",
   "trade-check",
   "committee",

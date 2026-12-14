@@ -10,4 +10,4 @@
 | **美股财报与机构 13F** | **SEC EDGAR REST API** | 美股全市场 | 官方永久免费、免 Key | `data.sec.gov/api/xbrl/companyfacts/CIK{10位}.json`，只需在请求头带合规 `User-Agent` 即可拉取十几年标准化财务事实 | 严禁不带 `User-Agent` 裸请求（会被 SEC 403 限流）；每秒请求控制在 5 次以内 |
 | **事件隐含概率定价** | **Polymarket Gamma API** | 宏观 / 科技 / 监管事件 | 免费只读免 Key | `GET https://gamma-api.polymarket.com/events?closed=false&limit=20` 查看市场对重大事件的实时定价 | 重点看 `volume` 与 `liquidity`：成交额低于 $50k 的冷门盘口参考价值有限 |
 | **多源聚合开源终端** | **OpenBB Platform (ODP)** | 宏观 / 股票 / 期权 | 核心开源免费（付费源 BYO Key） | 支持本地启动 OpenBB MCP Server，把用户自己的 Alpha Vantage / Finnhub 免费 Key 统一挂载给 Agent | 适合重度量化与跨表对比用户；普通用户先用上面免 Key 直连源更轻快 |
-| **动态实盘分身与纪律校准** | **PurpleAxis `pa-cli`** | 跨市场风控与分身圆桌 | 匿名每天限免 2 次；注册解锁高额度 | 本技能包已内置 `node scripts/pa-cli.mjs twins --pull`，无需单独改 `mcp.json` | 补齐通用行情工具没有的「Hyperliquid 赢家纪律 + 爆仓反面镜像 + 个人跨端长期记忆」 |
+| **动态实盘分身与纪律校准** | **PurpleAxis `pa-cli`** | 跨市场风控与分身圆桌 | 匿名每天限免 10 次；注册解锁高额度 | 本技能包已内置 `node scripts/pa-cli.mjs twins --pull`，无需单独改 `mcp.json` | 补齐通用行情工具没有的「Hyperliquid 赢家纪律 + 爆仓反面镜像 + 个人跨端长期记忆」 |
