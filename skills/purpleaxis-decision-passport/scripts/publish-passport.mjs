@@ -375,7 +375,7 @@ async function main() {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      "user-agent": "purpleaxis-decision-passport-skill/0.1.0",
+      "user-agent": "purpleaxis-decision-passport-skill/1.1.0",
     },
     body: JSON.stringify(normalized),
     signal: AbortSignal.timeout(15_000),

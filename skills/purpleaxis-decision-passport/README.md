@@ -1,4 +1,4 @@
-# PurpleAxis Decision Passport Skill (`decision-passport`)
+# PurpleAxis Decision Passport Skill (`purpleaxis-decision-passport`)
 
 一个轻量、开源、零模型服务端成本的 Agent Skill：3 分钟帮用户扒出**决策风格、认知盲区与 AI 协作偏好**，输出可直接贴进 `CLAUDE.md` / System Prompt 的个人规则，并可选生成紫色轴线在线《决策护照卡》与长期记忆档案。
 
@@ -12,7 +12,7 @@
 ### 1. 先测试脚本校验与 Prompt 渲染（无需联网）
 
 ```bash
-node skills/decision-passport/scripts/publish-passport.mjs --dry-run <<'EOF'
+node skills/purpleaxis-decision-passport/scripts/publish-passport.mjs --dry-run <<'EOF'
 {
   "schema_version": "decision-passport-v1",
   "source_client": "claude-code",
@@ -50,7 +50,7 @@ EOF
 
 ### 2. 在本机 Agent 里体验真实对话
 
-- **Claude Code / Cursor / Codex**：把 `skills/decision-passport` 复制或软链接到你的本地 skills 目录（例如 `~/.claude/skills/decision-passport`），新开对话说“帮我做个决策偏好体检”即可体验完整流程。
+- **Claude Code / Cursor / Codex**：把 `skills/purpleaxis-decision-passport` 复制或软链接到你的本地 skills 目录（例如 `~/.claude/skills/purpleaxis-decision-passport`），新开对话说“帮我做个决策偏好体检”即可体验完整流程。
 - 在 Step 2 后端接口上线前，对话最后一步可先用 `--dry-run` 验证上传数据结构。
 
 ## 隐私与安全约束
