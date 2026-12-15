@@ -6,23 +6,25 @@
  *   - Config file:     <workspace>/config.json            (privacy mode, device id)
  *   - Credentials:     $PURPLEAXIS_CONFIG_DIR/credentials.json, default ~/.config/purpleaxis
  *                      (kept outside the workspace so it never lands in a synced cloud drive)
- *   - Plans/memories:  <workspace>/private/plans.json, <workspace>/private/memories.json
+ *   - Plans/memories:  private/v2/state.json (legacy private/*.json are read-only)
  *
  * Edit this file in skills/shared/ only, then run `node skills/scripts/sync-cli.mjs`.
  */
 
-import crypto from "node:crypto";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-export const PURPLEAXIS_SKILLS_VERSION = "1.1.0";
+import { journalKinds, validEntry, validLinks } from "./journal-schema.mjs";
+
+export const PURPLEAXIS_SKILLS_VERSION = "2.0.0-alpha.4";
 export const MAX_LOCAL_JSON_BYTES = 64 * 1024;
 
 const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-const PLAN_ACTIONS = new Set(["observe", "add_in_batches", "reduce", "stop_review", "hold"]);
+export const PLAN_ACTIONS = new Set(["observe", "add_in_batches", "reduce", "stop_review", "hold"]);
 // Must match backend syncMemoryUploadItemSchema.memory_type.
-const MEMORY_TYPES = new Set([
+export const MEMORY_TYPES = new Set([
   "focus_world",
   "risk_preference",
   "investment_discipline",
@@ -84,41 +86,6 @@ export function pendingConnectPath() {
   return path.join(credentialsDir(), "pending-connect.json");
 }
 
-function itemsPath(kind) {
-  if (kind === "plan") return path.join(workspaceDir(), "private", "plans.json");
-  if (kind === "memory") return path.join(workspaceDir(), "private", "memories.json");
-  throw new CliError("INVALID_KIND", "--kind must be plan or memory.");
-}
-
-export function draftPath() {
-  return path.join(workspaceDir(), "private", "twin.draft.json");
-}
-
-export function ensureDir(dirPath, mode = 0o700) {
-  fs.mkdirSync(dirPath, { recursive: true, mode });
-}
-
-export function readJsonSafe(filePath, fallback) {
-  try {
-    if (!fs.existsSync(filePath)) return fallback;
-    return JSON.parse(fs.readFileSync(filePath, "utf8"));
-  } catch {
-    return fallback;
-  }
-}
-
-export function writeJsonAtomic(filePath, value, mode = 0o600) {
-  ensureDir(path.dirname(filePath));
-  const tmpPath = `${filePath}.tmp-${process.pid}-${crypto.randomBytes(6).toString("hex")}`;
-  fs.writeFileSync(tmpPath, `${JSON.stringify(value, null, 2)}\n`, { encoding: "utf8", mode });
-  try {
-    fs.chmodSync(tmpPath, mode);
-  } catch {
-    // Ignore chmod errors on platforms without POSIX permissions.
-  }
-  fs.renameSync(tmpPath, filePath);
-}
-
 export function stripDangerousKeys(value) {
   if (Array.isArray(value)) return value.map(stripDangerousKeys);
   if (value && typeof value === "object") {
@@ -136,7 +103,7 @@ function parseJsonText(text, label) {
   try {
     return JSON.parse(text);
   } catch (err) {
-    throw new CliError("INVALID_JSON", `${label} 不是合法 JSON：${err instanceof Error ? err.message : String(err)}`);
+    throw new CliError("INVALID_JSON", `${label} 不是合法 JSON。`);
   }
 }
 
@@ -168,7 +135,7 @@ export async function readStdinOrFile(fileArg) {
 }
 
 export function parseFlags(argv) {
-  const flags = {};
+  const flags = Object.create(null);
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i];
     if (!token.startsWith("--")) continue;
@@ -197,148 +164,16 @@ export function readConfig() {
   };
 }
 
-export function loadAccessToken() {
-  const envToken = process.env.PURPLEAXIS_AGENT_TOKEN;
-  if (envToken && envToken.trim()) return envToken.trim();
-  const creds = readJsonSafe(credentialsPath(), null);
-  return typeof creds?.access_token === "string" && creds.access_token ? creds.access_token : null;
-}
-
-function itemId(item) {
+export function itemId(item) {
   if (!item || typeof item !== "object") return null;
   if (typeof item.client_item_id === "string" && item.client_item_id) return item.client_item_id;
   if (typeof item.local_id === "string" && item.local_id) return item.local_id; // legacy pa-cli <= 1.0
   return null;
 }
 
-/** Returns items with a guaranteed `client_item_id` (legacy `local_id` entries are upgraded in memory). */
-export function listItems(kind) {
-  const raw = readJsonSafe(itemsPath(kind), []);
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .filter((x) => x && typeof x === "object")
-    .map((x) => {
-      // Deterministic id for very old entries without any id, so read-only callers see a stable value.
-      const id =
-        itemId(x) ||
-        `${kind === "plan" ? "plan" : "mem"}_${crypto.createHash("sha256").update(JSON.stringify(x)).digest("hex").slice(0, 12)}`;
-      const { local_id: _legacy, ...rest } = x;
-      return { ...rest, client_item_id: id };
-    });
-}
-
-function writeItems(kind, items) {
-  writeJsonAtomic(itemsPath(kind), items, 0o600);
-}
-
-function toStringList(value) {
+export function toStringList(value) {
   if (!Array.isArray(value)) return [];
   return value.map((v) => String(v ?? "").trim()).filter(Boolean);
-}
-
-function normalizePlan(input) {
-  return {
-    symbol: String(input.symbol ?? "").trim().toUpperCase(),
-    market: input.market ? String(input.market) : null,
-    thesis: String(input.thesis ?? "").trim(),
-    planned_action: PLAN_ACTIONS.has(input.planned_action) ? input.planned_action : "observe",
-    trigger_conditions: toStringList(input.trigger_conditions),
-    invalidation_conditions: toStringList(input.invalidation_conditions),
-    review_due_date: input.review_due_date ? String(input.review_due_date).trim() : null,
-    status: input.status === "archived" ? "archived" : "active",
-  };
-}
-
-function normalizeMemory(input) {
-  return {
-    memory_type: MEMORY_TYPES.has(input.memory_type) ? input.memory_type : "investment_discipline",
-    title: String(input.title ?? "").trim(),
-    content: String(input.content ?? "").trim(),
-    confidence: typeof input.confidence === "number" ? input.confidence : 0.85,
-    status: input.status === "archived" ? "archived" : "active",
-  };
-}
-
-const SYNCED_FIELDS = {
-  plan: ["symbol", "thesis", "planned_action", "trigger_conditions", "invalidation_conditions", "review_due_date"],
-  memory: ["memory_type", "title", "content"],
-};
-
-function syncedFieldsChanged(kind, before, after) {
-  return SYNCED_FIELDS[kind].some((k) => JSON.stringify(before[k] ?? null) !== JSON.stringify(after[k] ?? null));
-}
-
-/**
- * Create or update (merge) a plan/memory by `client_item_id`.
- * Partial updates are supported: only the fields you pass are changed.
- */
-export function upsertItem(kind, rawInput) {
-  if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) {
-    throw new CliError("INVALID_PAYLOAD", "输入必须是 JSON 对象。");
-  }
-  const items = listItems(kind);
-  const requestedId =
-    typeof rawInput.client_item_id === "string" && rawInput.client_item_id.trim()
-      ? rawInput.client_item_id.trim()
-      : null;
-  const idx = requestedId ? items.findIndex((x) => x.client_item_id === requestedId) : -1;
-  const existing = idx >= 0 ? items[idx] : null;
-  if (requestedId && !existing) {
-    throw new CliError("ITEM_NOT_FOUND", `本地找不到 client_item_id=${requestedId} 的条目，请先运行 list 查看。`);
-  }
-
-  const merged = existing ? { ...existing, ...rawInput } : rawInput;
-  const normalized = kind === "plan" ? normalizePlan(merged) : normalizeMemory(merged);
-  const warnings = [];
-
-  if (kind === "plan") {
-    if (!normalized.symbol) throw new CliError("INVALID_PLAN", "计划必须包含 symbol（标的代码）。");
-    if (Array.from(normalized.thesis).length < 4) {
-      throw new CliError("INVALID_PLAN", "计划必须包含至少 4 个字的 thesis（买入逻辑）。");
-    }
-    if (normalized.invalidation_conditions.length === 0) {
-      warnings.push("这份计划还没有任何证伪 / 止损退出条件，建议尽快补上。");
-    }
-    if (normalized.review_due_date && !/^\d{4}-\d{2}-\d{2}$/.test(normalized.review_due_date)) {
-      warnings.push("review_due_date 需为 YYYY-MM-DD，否则无法同步到手机端复盘提醒。");
-    }
-  } else {
-    if (Array.from(normalized.title).length < 2) throw new CliError("INVALID_MEMORY", "记忆必须包含至少 2 个字的 title。");
-    if (Array.from(normalized.content).length < 4) {
-      throw new CliError("INVALID_MEMORY", "记忆必须包含至少 4 个字的 content。");
-    }
-  }
-
-  const nowIso = new Date().toISOString();
-  const entry = {
-    client_item_id:
-      existing?.client_item_id || `${kind === "plan" ? "plan" : "mem"}_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
-    ...normalized,
-    created_at: existing?.created_at || nowIso,
-    updated_at: nowIso,
-    synced: Boolean(existing?.synced),
-    ...(existing?.synced_at ? { synced_at: existing.synced_at } : {}),
-    ...(existing?.modified_after_sync ? { modified_after_sync: true } : {}),
-  };
-  if (existing?.synced && syncedFieldsChanged(kind, existing, entry)) {
-    entry.modified_after_sync = true;
-    warnings.push("这条记录之前已同步到手机端；云端暂不支持就地更新，本次修改只保存在本地。");
-  }
-
-  if (existing) items[idx] = entry;
-  else items.push(entry);
-  writeItems(kind, items);
-  return { entry, created: !existing, warnings };
-}
-
-/** Mark only the given ids as synced (never touches items that were not actually pushed). */
-export function markItemsSynced(kind, ids, syncedAt) {
-  if (!ids.length) return;
-  const idSet = new Set(ids);
-  const items = listItems(kind).map((x) =>
-    idSet.has(x.client_item_id) ? { ...x, synced: true, synced_at: syncedAt, modified_after_sync: false } : x,
-  );
-  writeItems(kind, items);
 }
 
 function charLen(s) {
@@ -357,7 +192,7 @@ export function toSyncPlan(p) {
   if (!listOk(triggers)) return { ok: false, reason: "trigger_conditions 最多 5 条，每条 2~200 字" };
   if (!listOk(invalidations)) return { ok: false, reason: "invalidation_conditions 最多 5 条，每条 2~200 字" };
   const due = p.review_due_date ? String(p.review_due_date) : null;
-  if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) return { ok: false, reason: "review_due_date 需为 YYYY-MM-DD" };
+  if (due && !validDate(due)) return { ok: false, reason: "review_due_date 需为 YYYY-MM-DD" };
   return {
     ok: true,
     payload: {
@@ -366,7 +201,7 @@ export function toSyncPlan(p) {
       planned_action: PLAN_ACTIONS.has(p.planned_action) ? p.planned_action : "observe",
       trigger_conditions: triggers,
       invalidation_conditions: invalidations,
-      ...(due ? { review_due_date: due } : {}),
+      // The legacy endpoint treats review_due_date as expiry. Keep local reminders local.
     },
   };
 }
@@ -386,54 +221,302 @@ export function toSyncMemory(m) {
   };
 }
 
-/** Read-only summary used by every skill's status command. */
-export function localStatus({ detail = false } = {}) {
+// Missing files are the only fallback. A broken file must never seed an empty write.
+export const isObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
+export const v2Path = (name) => path.join(workspaceDir(), "private", "v2", name);
+export const digest = (data) => createHash("sha256").update(data).digest("hex");
+export const validDate = (date) =>
+  typeof date === "string" &&
+  /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+  Number.isFinite(Date.parse(date)) &&
+  new Date(date).toISOString().slice(0, 10) === date;
+
+function corrupt(file) {
+  throw new CliError("WORKSPACE_CORRUPT", `${path.basename(file)} 内容损坏或格式不符。已保留原件，请检查备份。`);
+}
+
+function readFile(file) {
+  try {
+    if (!fs.lstatSync(file).isFile()) throw new Error("not a file");
+    return fs.readFileSync(file);
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw new CliError("WORKSPACE_UNREADABLE", `无法读取 ${path.basename(file)}，请检查文件和权限。`);
+  }
+}
+
+function decode(bytes, file) {
+  try {
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } catch {
+    corrupt(file);
+  }
+}
+
+export function readJsonSafe(file, fallback) {
+  const bytes = readFile(file);
+  if (bytes == null) return fallback;
+  const value = decode(bytes, file);
+  if (!isObject(value)) corrupt(file);
+  return value;
+}
+
+export function draftKind(value) {
+  if (value.schema_version === "onboarding-profile-v1") return "profile";
+  if (value.schema_version === "decision-passport-v1") return "passport";
+  return null;
+}
+
+export const current = (record) => record.versions.at(-1);
+const legacyFiles = ["plans.json", "memories.json", "twin.draft.json"];
+function legacySource() {
+  const manifest = {};
+  const files = new Map();
+  for (const name of legacyFiles) {
+    const bytes = readFile(path.join(workspaceDir(), "private", name));
+    if (bytes !== null) {
+      manifest[name] = digest(bytes);
+      files.set(name, bytes);
+    }
+  }
+  return { manifest, files };
+}
+
+function checkRecord(kind, data, file) {
+  if (!isObject(data)) corrupt(file);
+  if (data.status != null && !["active", "archived"].includes(data.status) && ["memory", "plan"].includes(kind))
+    corrupt(file);
+  if (
+    kind === "plan" &&
+    ((data.thesis != null && typeof data.thesis !== "string") ||
+      ["trigger_conditions", "invalidation_conditions"].some((k) => data[k] != null && !Array.isArray(data[k])))
+  )
+    corrupt(file);
+  if (kind === "plan" && (typeof data.symbol !== "string" || !data.symbol.trim())) corrupt(file);
+  if (kind === "memory" && typeof data.content !== "string") corrupt(file);
+  if (["profile", "passport"].includes(kind) && draftKind(data) !== kind) corrupt(file);
+}
+
+function fromLegacy(files) {
+  const records = [];
+  const ids = new Set();
+  const isolated = [];
+  for (const [name, bytes] of files) {
+    const value = decode(bytes, name);
+    const draft = name === "twin.draft.json";
+    if (draft ? !isObject(value) : !Array.isArray(value)) corrupt(name);
+    const kind = draft ? draftKind(value) : name === "plans.json" ? "plan" : "memory";
+    if (!kind) {
+      isolated.push({ file: name, reason: "unknown_draft" });
+      continue;
+    }
+    for (const data of draft ? [value] : value) {
+      checkRecord(kind, data, name);
+      const id = draft
+        ? kind
+        : itemId(data) || `${kind === "plan" ? "plan" : "mem"}_${digest(JSON.stringify(data)).slice(0, 12)}`;
+      if ((!draft && ["profile", "passport"].includes(id)) || ids.has(id))
+        throw new CliError("DUPLICATE_LEGACY_ID", "旧记录编号重复，保留原件，需先核对。");
+      ids.add(id);
+      if (kind === "memory") {
+        data.confirmed = false;
+        data.direct_entry = false;
+      }
+      records.push({ kind, id, versions: [data] });
+    }
+  }
+  return { records, isolated };
+}
+
+export function readWorkspace() {
+  const { manifest, files } = legacySource();
+  const saved = readJsonSafe(v2Path("state.json"), null);
+  if (!saved) {
+    if (readFile(v2Path("state.prev.json")) !== null) corrupt("state.json");
+    const state = {
+      schema_version: 2,
+      generation: 0,
+      legacy_manifest: manifest,
+      receipts: [],
+      ...fromLegacy(files),
+    };
+    return { mode: files.size ? "legacy" : "empty", state };
+  }
+  if (saved.schema_version !== 2)
+    throw new CliError("UNSUPPORTED_VERSION", "本机数据版本不兼容，请先核对安装版本。");
+  if (
+    !Array.isArray(saved.records) ||
+    !Array.isArray(saved.receipts) ||
+    !Array.isArray(saved.isolated) ||
+    !Number.isSafeInteger(saved.generation) ||
+    saved.generation < 1 ||
+    !isObject(saved.legacy_manifest) ||
+    typeof saved.workspace_id !== "string"
+  )
+    corrupt("state.json");
+  if (
+    saved.receipts.some(
+      (r) =>
+        !isObject(r) ||
+        typeof r.operation_id !== "string" ||
+        typeof r.digest !== "string" ||
+        !isObject(r.result) ||
+        r.result.operation_id !== r.operation_id,
+    )
+  )
+    corrupt("state.json");
+  const ids = new Set();
+  for (const record of saved.records) {
+    if (
+      !isObject(record) ||
+      !["profile", "passport", "plan", "memory", ...journalKinds].includes(record.kind) ||
+      typeof record.id !== "string" ||
+      !record.id ||
+      ids.has(record.id) ||
+      !Array.isArray(record.versions) ||
+      !record.versions.length
+    )
+      corrupt("state.json");
+    if (["profile", "passport"].includes(record.kind) && record.id !== record.kind) corrupt("state.json");
+    ids.add(record.id);
+    for (const [i, version] of record.versions.entries()) {
+      if (journalKinds.includes(record.kind)) {
+        if (!validEntry(record.kind, version, record.versions[i - 1])) corrupt("state.json");
+      } else checkRecord(record.kind, version, "state.json");
+    }
+  }
+  if (!validLinks(saved.records)) corrupt("state.json");
+  if (JSON.stringify(manifest) !== JSON.stringify(saved.legacy_manifest)) {
+    throw new CliError("LEGACY_CHANGED", "旧版档案在导入后发生了变化，请先核对差异。两份数据均未覆盖。");
+  }
+  return { mode: "ready", state: saved };
+}
+
+export function listItems(kind, state = readWorkspace().state) {
+  if (!["memory", "plan"].includes(kind)) throw new CliError("INVALID_KIND", "请选择 plan 或 memory。");
+  return state.records
+    .filter((r) => r.kind === kind)
+    .map((r) => {
+      const { local_id, ...data } = current(r);
+      return { ...data, client_item_id: r.id, revision: r.versions.length };
+    });
+}
+
+function todayLocal() {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+
+export function localStatus({
+  detail = false,
+  symbol,
+  market,
+  strategy,
+  today = todayLocal(),
+  offset = "0",
+} = {}) {
+  if (!/^\d+$/.test(offset) || !Number.isSafeInteger(Number(offset)))
+    throw new CliError("INVALID_OFFSET", "分页起点需要非负整数。");
+  const start = Number(offset);
+  if (!validDate(today)) throw new CliError("INVALID_DATE", "日期需为有效 YYYY-MM-DD。");
+  const { state, mode } = readWorkspace();
+  const plans = listItems("plan", state);
+  const memories = listItems("memory", state);
   const cfg = readConfig();
-  const plans = listItems("plan");
-  const memories = listItems("memory");
-  const activePlans = plans
-    .filter((p) => p.status !== "archived")
-    .sort((a, b) => String(b.updated_at || b.created_at || "").localeCompare(String(a.updated_at || a.created_at || "")))
-    .slice(0, 10)
-    .map((p) =>
-      detail
-        ? {
-            client_item_id: p.client_item_id,
-            symbol: String(p.symbol || ""),
-            thesis: String(p.thesis || ""),
-            planned_action: String(p.planned_action || ""),
-            trigger_conditions: toStringList(p.trigger_conditions),
-            invalidation_conditions: toStringList(p.invalidation_conditions),
-            review_due_date: p.review_due_date ? String(p.review_due_date) : null,
-          }
-        : {
-            client_item_id: p.client_item_id,
-            symbol: String(p.symbol || ""),
-            planned_action: String(p.planned_action || ""),
-            review_due_date: p.review_due_date ? String(p.review_due_date) : null,
-          },
-    );
+  const active = plans.filter((p) => p.status !== "archived");
+  const matches = active.filter(
+    (p) =>
+      (!symbol || p.symbol.toUpperCase() === String(symbol).toUpperCase()) &&
+      (!market || p.market === market) &&
+      (!strategy || p.strategy === strategy),
+  );
+  const due = (p) => validDate(p.review_due_date) && p.review_due_date <= today;
+  const ordered = matches.sort(
+    (a, b) =>
+      Number(due(b)) - Number(due(a)) ||
+      (due(a) ? a.review_due_date.localeCompare(b.review_due_date) : 0) ||
+      String(b.updated_at || b.created_at || "").localeCompare(String(a.updated_at || a.created_at || "")) ||
+      a.client_item_id.localeCompare(b.client_item_id),
+  );
+  const profile = state.records.find((r) => r.kind === "profile");
+  const passport = state.records.find((r) => r.kind === "passport");
+  const activeMemories = memories
+    .filter((m) => m.status !== "archived")
+    .reverse()
+    .sort((a, b) => Number(b.confirmed === true) - Number(a.confirmed === true));
+  const ambiguous = Boolean(symbol && matches.length > 1);
   const status = {
     ok: true,
     skills_version: PURPLEAXIS_SKILLS_VERSION,
+    workspace_state: mode,
     workspace_dir: workspaceDir(),
-    has_initial_twin_draft: fs.existsSync(draftPath()),
-    authenticated: Boolean(loadAccessToken()),
+    generation: state.generation,
+    isolated: state.isolated,
+    has_initial_twin_draft: Boolean(profile || passport),
+    has_passport: Boolean(passport),
+    profile_revision: profile?.versions.length ?? 0,
+    passport_revision: passport?.versions.length ?? 0,
+    credential_present: Boolean(process.env.PURPLEAXIS_AGENT_TOKEN || fs.existsSync(credentialsPath())),
     privacy_mode: cfg.privacy_mode,
     last_synced_at: cfg.last_synced_at,
+    journal_counts: Object.fromEntries(
+      journalKinds.map((kind) => [kind, state.records.filter((r) => r.kind === kind).length]),
+    ),
     local_counts: {
       memories: memories.length,
       plans: plans.length,
-      unsynced_memories: memories.filter((m) => !m.synced).length,
-      unsynced_plans: plans.filter((p) => !p.synced).length,
+      unsynced_memories: activeMemories.filter((m) => !m.synced).length,
+      unsynced_plans: active.filter((p) => !p.synced).length,
     },
-    active_plans: activePlans,
+    match: ambiguous ? "ambiguous" : matches.length ? "matched" : "none",
+    matched_count: matches.length,
+    due_count: matches.filter(due).length,
+    truncated: matches.length > start + 10 || (detail && activeMemories.length > start + 20),
+    next_plan_offset: matches.length > start + 10 ? start + 10 : null,
+    next_memory_offset: detail && activeMemories.length > start + 20 ? start + 20 : null,
+    active_plans: ordered.slice(start, start + 10).map((p) => ({
+      client_item_id: p.client_item_id,
+      revision: p.revision,
+      symbol: p.symbol,
+      market: p.market ?? null,
+      strategy: p.strategy ?? null,
+      planned_action: p.planned_action ?? null,
+      review_due_date: p.review_due_date ?? null,
+      review_due: due(p),
+      ...(detail && !ambiguous
+        ? {
+            thesis: p.thesis,
+            trigger_conditions: toStringList(p.trigger_conditions),
+            invalidation_conditions: toStringList(p.invalidation_conditions),
+          }
+        : {}),
+    })),
   };
   if (detail) {
-    status.active_memories = memories
-      .filter((m) => m.status !== "archived")
-      .slice(-20)
-      .map((m) => ({ client_item_id: m.client_item_id, title: String(m.title || ""), content: String(m.content || "") }));
+    if (passport) {
+      const data = current(passport);
+      status.passport_observations = {
+        confirmed: false,
+        cognitive_blind_spots: toStringList(data.cognitive_blind_spots),
+        candidate_rules: toStringList(data.personal_rules),
+      };
+    }
+    if (profile) {
+      const data = current(profile);
+      status.profile = Object.fromEntries(
+        ["goal", "primary_markets", "investment_horizon", "risk_tolerance", "focus_symbols_or_themes"]
+          .filter((k) => k in data)
+          .map((k) => [k, data[k]]),
+      );
+    }
+    status.active_memories = activeMemories.slice(start, start + 20).map((m) => ({
+      client_item_id: m.client_item_id,
+      revision: m.revision,
+      memory_type: m.memory_type,
+      title: m.title,
+      content: m.content,
+      confirmed: m.confirmed === true,
+    }));
   }
   return status;
 }

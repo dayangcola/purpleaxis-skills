@@ -1,6 +1,6 @@
 ---
 name: purpleaxis-decision-passport
-description: 3 分钟扒出你的决策风格、认知盲区与 AI 协作偏好，生成可直接粘贴到 CLAUDE.md / System Prompt 的个人理性协作规则，并可选（经用户同意）生成紫色轴线在线《决策护照卡》。当用户想做决策风格测试、了解自己的认知盲区或生成个人 AI 协作规则时激活。
+description: 3 分钟扒出你的投资与决策风格、认知盲区与 AI 协作偏好，生成可直接粘贴到 CLAUDE.md / System Prompt 的个人理性协作规则，并可选（经用户同意）生成紫色轴线在线《决策护照卡》。当用户想测投资性格/决策风格、了解自己的认知盲区、纠结大额买东西或重大决策，或想生成个人 AI 协作规则时激活。
 ---
 
 # Decision Passport（AI 决策与偏好护照）
@@ -133,7 +133,7 @@ description: 3 分钟扒出你的决策风格、认知盲区与 AI 协作偏好�
 
 ### Step 4：写入本地分身底座 & 快捷口令导航栏（Agent 模式联动）
 
-无论用户是否上传在线卡片，都可以在征得同意后把脱敏 JSON 存为本地初始分身底座（无需联网，存在用户电脑上的紫色轴线文件夹，默认 `~/.purpleaxis/private/twin.draft.json`，可用 `PURPLEAXIS_HOME` 改位置）：
+无论用户是否上传在线卡片，都可以在征得同意后把脱敏 JSON 存为本地初始分身底座（无需联网，存在用户电脑上的紫色轴线文件夹，与基础画像分开保存，可用 `PURPLEAXIS_HOME` 改位置）：
 
 ```bash
 node <skill-dir>/scripts/local-store.mjs save-local --kind draft <<'EOF'
@@ -141,11 +141,19 @@ node <skill-dir>/scripts/local-store.mjs save-local --kind draft <<'EOF'
 EOF
 ```
 
-每次完成交付后，用 **2~3 条带好处说明的编号选项** 引导用户马上把刚建好的分身用起来（支持交互卡片则弹点选，纯文本提示回数字即可）：
+更新前用 `workspace-status.mjs --detail` 读取 `passport_revision`，仅在本地写入时附上 `expected_revision`，不要把本地控制字段附到在线护照。测评结果仅是待确认观察，不自动设为个人规则。需要对照已有复盘纪律时，向 `node <skill-dir>/scripts/workspace-status.mjs context` 传入 `{"kind":"rule","subject":"实际对象","scope":"实际适用范围"}`，只使用当前适用的 `rules.items`。一次例外不改写原规则，不把复盘内容写入在线护照。
+### 本地记录兼容规则
+
+只聊、先别记或未要求保存时不写入。只读检查失败不能当作空档案。遇到损坏、旧版变化或锁冲突时保留原件，交付可复制的草稿，不手改文件或自动删锁。
+
+- 写入提示 `UPGRADE_REQUIRED` 时，用 `node <skill-dir>/scripts/local-store.mjs upgrade` 只读预览条数和隔离项，说明原件保留、旧包看不到新记录。用户同意导入后才运行同一命令加 `--confirm <source_digest>`，摘要必须来自刚才的预览。失败停止写入。
+- 更新已有记录时先查版本，传入 `expected_revision`。冲突先展示差异，不自动提高版本重试。每次新保存用一个唯一的 `operation_id`，同一请求重试复用原编号与原数据。保存、同步和创建提醒分别以回执为准。
+
+仅在有帮助时建议一个后续动作：
 
 1. **拿你最近纠结的一笔买卖，立刻跑一次买前风控体检**：把刚测出的认知盲区直接用来拦截脑热（对应 `purpleaxis-trade-check`）
 2. **请链上交易员画像 + 爆仓反面镜像开场投委会**：免登录每天可体验 10 次，听听尖锐的反对意见（对应 `purpleaxis-committee`，需联网）
-3. **绑定账号并在你同意后同步到手机端**：保存长期个人纪律，开启复盘提醒（不绑也可继续纯本地使用，对应 `purpleaxis-twin-plan`）
+3. **绑定账号并在你同意后同步到手机端**：同步获准的计划与纪律，手机提醒须另行设置（不绑也可继续纯本地使用，对应 `purpleaxis-twin-plan`）
 
 若对应技能未安装，告诉用户可以用 `npx -y skills@latest add dayangcola/purpleaxis-skills --skill <技能名> -g` 补装。
 

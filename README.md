@@ -1,15 +1,16 @@
-# PurpleAxis Skills（紫色轴线开源 Agent 技能合集）
+# PurpleAxis Skills · 紫色轴线
 
-给你的 AI 助手（**Codex / Claude Code / Cursor / OpenClaw / Antigravity**）装上一套**投资风控外脑与多视角投委会**：下单前帮你查盲区、对照历史正反案例、请不同风格的“分身”挑刺，并把计划和复盘纪律存在你自己的电脑上。零 `mcp.json` 配置，装完即用。
+**2.0.0-alpha.4 公开测试版** · [更新记录](CHANGELOG.md)
 
-> [!IMPORTANT]
-> 本技能包只做风险检查、信息核验与思考训练，**不构成投资建议，不替你下单，不碰你的资金**。所有决策由你自己做出。
+让你的 AI 助手接续上次的研究、学习与复盘。六个技能可以单装，也可以共用一个本地工作区。支持 Codex、Claude Code、Cursor 等可读取 SKILL.md 的工具。
 
-当前版本：**1.1.0**（见 [CHANGELOG](./CHANGELOG.md)）
+> 仅用于信息核验、风险检查与思考训练，不构成投资建议，不会下单或操作资金。
 
----
+**从 1.x 升级前**，请先备份工作区与旧安装目录。一起更新共用工作区的技能，按下方升级步骤预览并确认导入。旧版本看不到新增记录。
 
-## 一键安装（推荐全局 `-g`，跨项目通用）
+**当前开放范围**包括本机研究与复盘、交易检查、公开画像在线检索和本机专长预览。新版专长发布、受限知识代问、核验和结算尚未开放。预览里的 DEMO 数字仅作演示。详见 [创作者预览](skills/purpleaxis-twin-plan/references/creator.md)。
+
+## 从公开仓库安装已发布版本
 
 > 环境说明：使用 `npx` 安装建议 **Node.js 22+**；脚本本身只需 Node.js 18+。如果本机 Node 版本较低或国内网络访问慢，直接看下方「备用安装」。
 
@@ -43,12 +44,12 @@ npx -y skills@latest add dayangcola/purpleaxis-skills --skill purpleaxis-trade-c
 npx -y skills@latest add dayangcola/purpleaxis-skills --skill purpleaxis-committee -g
 ```
 
-> 从 1.0 升级：1.1 起所有技能统一加了 `purpleaxis-` 前缀（避免与其他技能包重名）。请先删除旧的 `committee`、`trade-check`、`market-radar`、`twin-plan`、`decision-passport` 文件夹，再重新安装；你已存的计划和纪律不受影响。
+> 1.0 用户请先将旧的无前缀技能目录移到安装目录之外，保留备份，防止同名技能同时触发。
 
 ### 4. 装完后，第一句怎么说？
 
 打开新的对话窗口，直接发送下面任意一句：
-- **新手总览**：「开启紫色轴线，带我上手」（自动识别新老用户，弹出 4 选 1 卡片）
+- **新手总览**：「开启紫色轴线，带我上手」（有明确目标时直接开始）
 - **买前风控体检**：「我想半仓抄底一只腰斩的 AI 股，帮我做个买前风控体检」
 - **开投委会**：「拉 Hyperliquid 链上交易员画像和爆仓镜像，帮我审一下这笔计划」
 
@@ -58,6 +59,8 @@ npx -y skills@latest add dayangcola/purpleaxis-skills --skill purpleaxis-committ
 
 ```bash
 git clone https://github.com/dayangcola/purpleaxis-skills.git
+mkdir -p ~/.codex/skills
+# 首次安装到空目录。升级前请先移出旧技能目录并备份。
 cp -R purpleaxis-skills/skills/purpleaxis-* ~/.codex/skills/
 # 若使用 Claude Code，将目标目录改为 ~/.claude/skills/
 ```
@@ -68,12 +71,12 @@ cp -R purpleaxis-skills/skills/purpleaxis-* ~/.codex/skills/
 
 | 技能 | 一句话触发场景 | 本地免登录能做什么 | 联网 / 绑定账号后多了什么 |
 | --- | --- | --- | --- |
-| [`purpleaxis-start`](skills/purpleaxis-start/SKILL.md) | “开启紫色轴线 / 刚装好怎么用” | 15 秒新手分流卡（4 选 1），老用户自动提醒本地已有计划与复盘日 | — |
+| [`purpleaxis-start`](skills/purpleaxis-start/SKILL.md) | “我想投资 / 我是小白想学 / 想搭量化系统 / 同步我的投资风格” | 简洁功能介绍 + 宏观目标分流（学投资/搭系统/完善分身/审单）+ 30 秒本地建档与个性化起步 | — |
 | [`purpleaxis-decision-passport`](skills/purpleaxis-decision-passport/SKILL.md) | “帮我做个决策盲区体检” | 90 秒测出决策风格与认知盲区，生成 `CLAUDE.md` 个人规则与分身草稿 | 经你同意后生成在线《决策护照卡》与人群分布对比 |
 | [`purpleaxis-trade-check`](skills/purpleaxis-trade-check/SKILL.md) | “我想半仓抄底某标的，帮我体检” | 本地脚本对照 12 种常见致命交易病症 + 一正一反历史镜像 | — |
 | [`purpleaxis-market-radar`](skills/purpleaxis-market-radar/SKILL.md) | “查这只票的一手异动源头 / 推荐免费工具” | 五大市场官方公告/IR/链上信源路由 + Agent 友好免费工具清单 | 联网检索使用你的 AI 自带的搜索能力 |
-| [`purpleaxis-committee`](skills/purpleaxis-committee/SKILL.md) | “拉链上交易员和大师开个投委会挑刺” | — | **免登录每天可体验 10 次**：拉取 Hyperliquid 交易者群体画像、爆仓反面镜像、大师风格模拟与社区分身；绑定账号后额度更高 |
-| [`purpleaxis-twin-plan`](skills/purpleaxis-twin-plan/SKILL.md) | “存为持仓计划 / 同步手机阿喜 / 发布我的分身” | 读写本地计划与纪律（文件夹可放进你自己的 iCloud / Google Drive） | 经你同意后与手机 PWA **阿喜** 同步、到期复盘提醒；发布脱敏公开分身 |
+| [`purpleaxis-committee`](skills/purpleaxis-committee/SKILL.md) | “这件事适合问谁”或“找个反方看我的判断” | 本地推演、公开专长快照匹配、脱敏问题预览 | 匿名浏览旧版画像目录。明确拉卡后才使用额度。免费代问仅在独立测试服务中验证 |
+| [`purpleaxis-twin-plan`](skills/purpleaxis-twin-plan/SKILL.md) | “存为持仓计划 / 同步手机阿喜 / 发布我的分身” | 读写本地计划与纪律（文件夹可放进你自己的 iCloud / Google Drive） | 经你同意后与手机 PWA **阿喜** 同步计划与记忆，手机提醒须另行设置；发布脱敏公开分身 |
 
 > 大师席位是基于公开著作与访谈的**风格模拟**，不代表本人观点，与本人无任何关联；链上席位是对一组公开地址的**群体统计画像**。
 
@@ -84,17 +87,45 @@ cp -R purpleaxis-skills/skills/purpleaxis-* ~/.codex/skills/
 - **你的对话由你正在使用的 AI 服务处理**（例如 Anthropic、OpenAI、Google）。紫色轴线技能本身不运行模型，也管不到这一层。
 - **紫色轴线服务器默认不保存你的计划和纪律**：它们写在你电脑上的紫色轴线文件夹（默认 `~/.purpleaxis/`，可用环境变量 `PURPLEAXIS_HOME` 改到自己的云盘目录，所有技能都认这个变量）。
 - **哪些操作会联网、发什么**：
-  - 拉取投委会分身：发送主题关键词（如“回撤控制”）和一个随机生成的设备编号；服务端会结合你的 IP 计算免费额度。**不发送**你的仓位、金额或本地计划。
+  - 浏览公开目录不附带登录凭证和设备编号。旧命令显式指定的主题会随查询发出。拉取卡片会发送所选编号或主题、随机设备编号和已有登录凭证。服务端可能结合 IP 计算额度。**不发送**你的仓位、金额或本地计划。
   - 生成在线《决策护照卡》：只在你确认后，上传脱敏后的画像 JSON（不含聊天原文）；拿到卡片链接的人都能看到这张卡。
   - 绑定账号 / 同步 / 发布分身：只在你明确同意后执行。
 - **绑定账号不会自动开启同步**：登录后依然默认只存本地；只有你明确同意并运行 `config --privacy cloud_sync` 后，计划和纪律才会上传到你的紫色轴线账号。随时可以用 `node <skill-dir>/scripts/pa-cli.mjs config --privacy local_only` 切回。
 - **凭证单独保存**：绑定后的受限凭证以 `0600` 权限存在 `~/.config/purpleaxis/credentials.json`，不放进可能同步到云盘的工作文件夹。
 - **公开分身发布**：本地脚本会做格式校验，并拦截邮箱、手机号、钱包地址、站外导流和常见的提示词注入片段（这只是基础拦截，最终审核以服务端为准）；必须由你本人看过 `--dry-run` 全文并确认后才上传，随时可以下架。
-- **最小权限**：只有 `purpleaxis-committee` 与 `purpleaxis-twin-plan` 附带联网脚本；`purpleaxis-trade-check`、`purpleaxis-decision-passport` 的本地脚本不联网（护照卡上传脚本只在你确认后运行）；`purpleaxis-start`、`purpleaxis-market-radar` 只附带只读脚本。
+- **最小权限**：Committee 和 Twin Plan 可访问线上服务，Decision Passport 的护照卡脚本仅在你确认后上传。Start 与 Trade Check 的脚本只处理本机数据，Market Radar 附带只读脚本。
+
+## 找分身与准备问题
+
+- Committee 按领域、任务和公开样例筛选专长。默认推荐一位免费候选，多方讨论时检查运营方和资料是否重复。见 [查找和预览示例](skills/purpleaxis-committee/references/directory.md)。
+- `directory.mjs cards` 获取旧版公开目录，在本机匹配主题。旧画像只能用于模拟。新版 `recommend` 需要本地提供符合格式的公开目录快照，`preview` 只整理问题。尚无生产专长问答、身份核验或收费通道。
+- 兼容变化包括 `pa-cli.mjs twins` 默认只浏览，拉卡必须显式加 `--pull`，不再自动附加爆仓镜像。Committee 中的登录、配置、记录写入、同步和发布命令已迁到 Twin Plan。原本机工作区保持不变。
+- 如果已克隆仓库，可以在仓库根目录执行下面的只读检索。它只获取一次公开目录，再在本机筛选，不会代问或拉卡。
+
+```bash
+printf '%s' '{"terms":["回撤"],"slug":"hl-low-dd-defender"}' | node skills/purpleaxis-committee/scripts/directory.mjs cards
+```
+
+## 接续上次的研究或练习
+
+- 对 Twin Plan 说“先记下这条判断，等下份公告”。之后可以追加证据、改期限，或按最初的版本复盘。[研究记录示例](skills/purpleaxis-twin-plan/references/research.md) 说明了如何区分转载、修订和撤回规则。
+- 对 Start 说“上次练到哪了”或“把实验窗口改成十天，保留原结果”。[进度和实验示例](skills/purpleaxis-start/references/progress.md) 说明如何接续。脚本只登记运行依据，不执行回测。
+- 新增记录只在本机工作区保存，不随现有计划和记忆同步。仅装 Radar 时可查证和整理摘要，不能写档案。工作区中的文件可能由你配置的网盘同步。
+- 共用工作区的各包请一起更新到 alpha.4。alpha.1 无法识别新记录类型，可能报告档案格式异常。保留文件并更新旧包，切勿清空档案。
+
+## 本地档案与旧版本升级
+
+2.0 公开测试版使用工作区内的 `private/v2/state.json`，写入前保留上一份有效快照。画像和护照分别保存。旧版计划、记忆和草稿只读保留。默认路径仍为 `~/.purpleaxis/`，文件没有额外加密。使用个人网盘时只从一台设备写入，避免同时修改。
+
+1. 首次使用空目录无需升级。读取到旧档案时，先用安装包内的 `node <skill-dir>/scripts/local-store.mjs upgrade` 查看记录数量、隔离项与来源摘要。Twin Plan 使用 `pa-cli.mjs`。仅安装只读 Radar 时无需导入。
+2. 确认后，用相同命令加 `--confirm <source_digest>`，摘要取自本次预览。确认前原件发生变化时需重新预览。重复编号、文件损坏、权限错误均不能视为没有记录。
+3. 新旧包不要混用。旧包看不到新版记录。若旧包改写了原件，新版会停止读写，请保留两版并先核对差异。上一份快照不能替代独立备份。没有自动降级、合并或恢复操作。
+4. 更新计划与记忆需传 `client_item_id` 和 `expected_revision`，后者取自 `list` 返回的 `revision`。更新画像或护照分别使用状态返回的 `profile_revision` 或 `passport_revision`。用 `history --id <编号>` 查看历史版本。新操作提供唯一 `operation_id`，重试同一提交复用它。
+5. 本地复盘日期仅供回访，不会被传为计划过期时间。原同步命令仍按批上传符合条件的计划与记忆，不能只上传指定一条。画像、护照、未确认的候选以及导入后未确认的旧记忆不上传。兼容旧命令直接录入的记忆在明确启用云同步并执行同步后可上传。云端变化以快照保存，暂不自动合并。
 
 ## 给维护者
 
-- 共享脚本只在 `skills/shared/` 修改，然后运行 `node skills/scripts/sync-cli.mjs` 分发到各技能；提交前运行 `node skills/scripts/sync-cli.mjs --check`。
+共享脚本在 `skills/shared/` 修改。运行 `node skills/scripts/sync-cli.mjs` 分发到各技能，提交前运行 `node skills/scripts/sync-cli.mjs --check`。
 
 ## License
 

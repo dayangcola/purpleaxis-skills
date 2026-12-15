@@ -5,9 +5,9 @@
  * completely self-contained folder with only the capabilities that skill actually needs:
  *
  * - every scripted skill: `workspace.mjs` (shared local paths / data schema library, zero network)
- * - purpleaxis-committee, purpleaxis-twin-plan: `pa-cli.mjs` (network twins pull / opt-in login / opt-in sync / publish)
- * - purpleaxis-decision-passport, purpleaxis-trade-check: `local-store.mjs` (local status / list / save-local; zero network)
- * - all of the above + purpleaxis-start + purpleaxis-market-radar: read-only `workspace-status.mjs` (zero network, zero writes)
+ * - purpleaxis-committee, purpleaxis-twin-plan: `pa-cli.mjs` (catalog and pull, with management only in Twin Plan)
+ * - purpleaxis-start, purpleaxis-decision-passport, purpleaxis-trade-check: `local-store.mjs` (local status / list / save-local; zero network)
+ * - all of the above + purpleaxis-market-radar: read-only `workspace-status.mjs` (zero network, zero writes)
  *
  * Usage: node skills/scripts/sync-cli.mjs [--check]
  */
@@ -17,7 +17,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const PA_CLI_SKILLS = ["purpleaxis-committee", "purpleaxis-twin-plan"];
-const LOCAL_STORE_SKILLS = ["purpleaxis-decision-passport", "purpleaxis-trade-check"];
+const LOCAL_STORE_SKILLS = ["purpleaxis-start", "purpleaxis-decision-passport", "purpleaxis-trade-check"];
 const STATUS_SKILLS = [
   "purpleaxis-start",
   "purpleaxis-market-radar",
@@ -27,9 +27,26 @@ const STATUS_SKILLS = [
   "purpleaxis-trade-check",
 ];
 const WORKSPACE_LIB_SKILLS = STATUS_SKILLS;
+const JOURNAL_WRITERS = ["purpleaxis-start", "purpleaxis-twin-plan"];
+const READERS = STATUS_SKILLS.filter((name) => !JOURNAL_WRITERS.includes(name));
 const FORBIDDEN = {
-  "pa-cli.mjs": ["purpleaxis-start", "purpleaxis-decision-passport", "purpleaxis-trade-check", "purpleaxis-market-radar"],
-  "local-store.mjs": ["purpleaxis-start", "purpleaxis-market-radar"],
+  "specialty-schema.mjs": STATUS_SKILLS.filter((name) => !PA_CLI_SKILLS.includes(name)),
+  "creator-preview.mjs": STATUS_SKILLS.filter((name) => name !== "purpleaxis-twin-plan"),
+  "creator-contract.mjs": STATUS_SKILLS.filter((name) => name !== "purpleaxis-twin-plan"),
+  "journal-write.mjs": READERS,
+  "journal.mjs": READERS,
+  "pa-cli.mjs": [
+    "purpleaxis-start",
+    "purpleaxis-decision-passport",
+    "purpleaxis-trade-check",
+    "purpleaxis-market-radar",
+  ],
+  "local-store.mjs": ["purpleaxis-market-radar"],
+  "workspace-write.mjs": ["purpleaxis-market-radar", "purpleaxis-committee"],
+  "atomic-file.mjs": ["purpleaxis-market-radar"],
+  "agent-client.mjs": STATUS_SKILLS.filter((name) => !PA_CLI_SKILLS.includes(name)),
+  "directory.mjs": STATUS_SKILLS.filter((name) => name !== "purpleaxis-committee"),
+  "directory-client.mjs": STATUS_SKILLS.filter((name) => name !== "purpleaxis-committee"),
 };
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -37,12 +54,12 @@ const skillsRoot = path.resolve(here, "..");
 const checkOnly = process.argv.includes("--check");
 let problems = 0;
 
-function syncFile(sourceName, targetSkills, mode) {
+function syncFile(sourceName, targetSkills, mode, folder = "scripts", destName = sourceName) {
   const sourcePath = path.join(skillsRoot, "shared", sourceName);
   const content = fs.readFileSync(sourcePath, "utf8");
   for (const skillName of targetSkills) {
-    const destDir = path.join(skillsRoot, skillName, "scripts");
-    const destPath = path.join(destDir, sourceName);
+    const destDir = path.join(skillsRoot, skillName, folder);
+    const destPath = path.join(destDir, destName);
     if (checkOnly) {
       if (!fs.existsSync(destPath) || fs.readFileSync(destPath, "utf8") !== content) {
         console.error(`[sync-cli] Out of sync: ${destPath}`);
@@ -56,9 +73,34 @@ function syncFile(sourceName, targetSkills, mode) {
   }
 }
 
+syncFile("progress.md", JOURNAL_WRITERS, 0o644, "references");
+for (const name of JOURNAL_WRITERS) {
+  const entry = path.join(skillsRoot, name, "scripts", "journal.mjs");
+  const role = name.slice("purpleaxis-".length);
+  const content = `#!/usr/bin/env node\nimport { journalMain } from "./journal-write.mjs";\njournalMain("${role}");\n`;
+  if (!checkOnly) {
+    fs.writeFileSync(entry, content, { mode: 0o755 });
+    fs.chmodSync(entry, 0o755);
+  } else if (!fs.existsSync(entry) || fs.readFileSync(entry, "utf8") !== content) {
+    console.error(`[sync-cli] Invalid journal entry: ${entry}`);
+    problems++;
+  }
+}
+syncFile("journal-schema.mjs", STATUS_SKILLS, 0o644);
+syncFile("journal-context.mjs", STATUS_SKILLS, 0o644);
+syncFile("journal-write.mjs", JOURNAL_WRITERS, 0o644);
 syncFile("workspace.mjs", WORKSPACE_LIB_SKILLS, 0o644);
 syncFile("workspace-status.mjs", STATUS_SKILLS, 0o755);
-syncFile("pa-cli.mjs", PA_CLI_SKILLS, 0o755);
+syncFile("specialty-schema.mjs", PA_CLI_SKILLS, 0o644);
+syncFile("creator-contract.mjs", ["purpleaxis-twin-plan"], 0o644);
+syncFile("creator-preview.mjs", ["purpleaxis-twin-plan"], 0o755);
+syncFile("directory-client.mjs", ["purpleaxis-committee"], 0o644);
+syncFile("directory.mjs", ["purpleaxis-committee"], 0o755);
+syncFile("atomic-file.mjs", [...LOCAL_STORE_SKILLS, ...PA_CLI_SKILLS], 0o644);
+syncFile("agent-client.mjs", PA_CLI_SKILLS, 0o644);
+syncFile("pa-cli.mjs", ["purpleaxis-twin-plan"], 0o755);
+syncFile("committee-cli.mjs", ["purpleaxis-committee"], 0o755, "scripts", "pa-cli.mjs");
+syncFile("workspace-write.mjs", [...LOCAL_STORE_SKILLS, "purpleaxis-twin-plan"], 0o644);
 syncFile("local-store.mjs", LOCAL_STORE_SKILLS, 0o755);
 
 for (const [fileName, skills] of Object.entries(FORBIDDEN)) {
