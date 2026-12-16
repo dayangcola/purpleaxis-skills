@@ -1,6 +1,6 @@
 # PurpleAxis Skills · 紫色轴线
 
-**2.0.0-alpha.4 公开测试版** · [更新记录](CHANGELOG.md)
+**2.0.0-alpha.5 公开测试版** · [更新记录](CHANGELOG.md)
 
 让你的 AI 助手接续上次的研究、学习与复盘。六个技能可以单装，也可以共用一个本地工作区。支持 Codex、Claude Code、Cursor 等可读取 SKILL.md 的工具。
 
@@ -8,7 +8,7 @@
 
 **从 1.x 升级前**，请先备份工作区与旧安装目录。一起更新共用工作区的技能，按下方升级步骤预览并确认导入。旧版本看不到新增记录。
 
-**当前开放范围**包括本机研究与复盘、交易检查、公开画像在线检索和本机专长预览。新版专长发布、受限知识代问、核验和结算尚未开放。预览里的 DEMO 数字仅作演示。详见 [创作者预览](skills/purpleaxis-twin-plan/references/creator.md)。
+**当前开放范围**包括本机研究与复盘、交易检查、公开画像在线检索和本机专长预览。[免费分身网络](https://app.purpleaxis.xyz/discover/network) 已支持公开专长、按任务推荐、向其他用户的公开分身提问及查看咨询记录。受限知识、身份核验和结算尚未开放。预览里的 DEMO 数字仅作演示。详见 [创作者预览](skills/purpleaxis-twin-plan/references/creator.md)。
 
 ## 从公开仓库安装已发布版本
 
@@ -75,7 +75,7 @@ cp -R purpleaxis-skills/skills/purpleaxis-* ~/.codex/skills/
 | [`purpleaxis-decision-passport`](skills/purpleaxis-decision-passport/SKILL.md) | “帮我做个决策盲区体检” | 90 秒测出决策风格与认知盲区，生成 `CLAUDE.md` 个人规则与分身草稿 | 经你同意后生成在线《决策护照卡》与人群分布对比 |
 | [`purpleaxis-trade-check`](skills/purpleaxis-trade-check/SKILL.md) | “我想半仓抄底某标的，帮我体检” | 本地脚本对照 12 种常见致命交易病症 + 一正一反历史镜像 | — |
 | [`purpleaxis-market-radar`](skills/purpleaxis-market-radar/SKILL.md) | “查这只票的一手异动源头 / 推荐免费工具” | 五大市场官方公告/IR/链上信源路由 + Agent 友好免费工具清单 | 联网检索使用你的 AI 自带的搜索能力 |
-| [`purpleaxis-committee`](skills/purpleaxis-committee/SKILL.md) | “这件事适合问谁”或“找个反方看我的判断” | 本地推演、公开专长快照匹配、脱敏问题预览 | 匿名浏览旧版画像目录。明确拉卡后才使用额度。免费代问仅在独立测试服务中验证 |
+| [`purpleaxis-committee`](skills/purpleaxis-committee/SKILL.md) | “这件事适合问谁”或“找个反方看我的判断” | 本地推演、公开专长快照匹配、脱敏问题预览 | 匿名浏览旧版画像目录。明确拉卡后才使用额度。经确认向公开分身提问，使用现有 AI 额度 |
 | [`purpleaxis-twin-plan`](skills/purpleaxis-twin-plan/SKILL.md) | “存为持仓计划 / 同步手机阿喜 / 发布我的分身” | 读写本地计划与纪律（文件夹可放进你自己的 iCloud / Google Drive） | 经你同意后与手机 PWA **阿喜** 同步计划与记忆，手机提醒须另行设置；发布脱敏公开分身 |
 
 > 大师席位是基于公开著作与访谈的**风格模拟**，不代表本人观点，与本人无任何关联；链上席位是对一组公开地址的**群体统计画像**。
@@ -95,10 +95,16 @@ cp -R purpleaxis-skills/skills/purpleaxis-* ~/.codex/skills/
 - **公开分身发布**：本地脚本会做格式校验，并拦截邮箱、手机号、钱包地址、站外导流和常见的提示词注入片段（这只是基础拦截，最终审核以服务端为准）；必须由你本人看过 `--dry-run` 全文并确认后才上传，随时可以下架。
 - **最小权限**：Committee 和 Twin Plan 可访问线上服务，Decision Passport 的护照卡脚本仅在你确认后上传。Start 与 Trade Check 的脚本只处理本机数据，Market Radar 附带只读脚本。
 
+## 免费分身网络
+
+[打开网页](https://app.purpleaxis.xyz/discover/network) 或向助手说“帮我找能核对现金流的分身，先别发送问题”。按公开标签检索，不传本地档案。选择对象、核对脱敏问题和版本，确认后才发送。平台保存对话并生成 AI 回答，使用现有 AI 额度，限时免费。
+
+升级后如需问答或发布，请在 Twin Plan 重新绑定，在连接页主动勾选免费网络授权。旧令牌不能直接提问。见 [查找和提问](skills/purpleaxis-committee/references/network.md) 与 [发布和查看咨询](skills/purpleaxis-twin-plan/references/network.md)。
+
 ## 找分身与准备问题
 
 - Committee 按领域、任务和公开样例筛选专长。默认推荐一位免费候选，多方讨论时检查运营方和资料是否重复。见 [查找和预览示例](skills/purpleaxis-committee/references/directory.md)。
-- `directory.mjs cards` 获取旧版公开目录，在本机匹配主题。旧画像只能用于模拟。新版 `recommend` 需要本地提供符合格式的公开目录快照，`preview` 只整理问题。尚无生产专长问答、身份核验或收费通道。
+- `directory.mjs cards` 获取旧版公开目录，在本机匹配主题。旧画像只能用于模拟。新版 `recommend` 需要本地提供符合格式的公开目录快照，`preview` 只整理问题。线上请使用下述 network.mjs。
 - 兼容变化包括 `pa-cli.mjs twins` 默认只浏览，拉卡必须显式加 `--pull`，不再自动附加爆仓镜像。Committee 中的登录、配置、记录写入、同步和发布命令已迁到 Twin Plan。原本机工作区保持不变。
 - 如果已克隆仓库，可以在仓库根目录执行下面的只读检索。它只获取一次公开目录，再在本机筛选，不会代问或拉卡。
 
@@ -111,7 +117,7 @@ printf '%s' '{"terms":["回撤"],"slug":"hl-low-dd-defender"}' | node skills/pur
 - 对 Twin Plan 说“先记下这条判断，等下份公告”。之后可以追加证据、改期限，或按最初的版本复盘。[研究记录示例](skills/purpleaxis-twin-plan/references/research.md) 说明了如何区分转载、修订和撤回规则。
 - 对 Start 说“上次练到哪了”或“把实验窗口改成十天，保留原结果”。[进度和实验示例](skills/purpleaxis-start/references/progress.md) 说明如何接续。脚本只登记运行依据，不执行回测。
 - 新增记录只在本机工作区保存，不随现有计划和记忆同步。仅装 Radar 时可查证和整理摘要，不能写档案。工作区中的文件可能由你配置的网盘同步。
-- 共用工作区的各包请一起更新到 alpha.4。alpha.1 无法识别新记录类型，可能报告档案格式异常。保留文件并更新旧包，切勿清空档案。
+- 共用工作区的各包请一起更新到 alpha.5。alpha.1 无法识别新记录类型，可能报告档案格式异常。保留文件并更新旧包，切勿清空档案。
 
 ## 本地档案与旧版本升级
 

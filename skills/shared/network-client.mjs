@@ -1,0 +1,79 @@
+import {createHash,randomUUID} from "node:crypto";
+import {apiRequest,apiFail,loadAccessToken,DEFAULT_API_ORIGIN} from "./agent-client.mjs";
+import {CliError,readStdinOrFile,out,readJsonSafe,configPath} from "./workspace.mjs";
+
+const id = s => typeof s==="string" && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(s);
+const text = (s,min,max) => typeof s==="string" && s.trim().length>=min && s.length<=max && !/[\u0000-\u001f]|[\w.+-]+@[\w.-]+\.[a-z]{2,}|0x[a-f0-9]{40}|1[3-9]\d{9}|pa_at_[\w-]+/i.test(s);
+function check(ok) {
+  if(!ok) throw new CliError("INVALID_NETWORK_INPUT","请按免费网络说明核对字段、版本和隐私信息。");
+}
+function fields(body, list) {
+  check(body && typeof body==="object" && !Array.isArray(body) && Object.keys(body).every(k=>list.includes(k)));
+}
+export function rank(items, terms) {
+  const keys=[...new Set(terms.map(t=>t.trim().toLowerCase()))];
+  return items.flatMap(item=>{
+    const tags=[item.title,item.creator,item.domain,...item.tasks].map(t=>t.toLowerCase());
+    const matched=keys.filter(t=>tags.some(s=>s.includes(t)||(s.length>=2&&t.includes(s))));
+    if(keys.length&&!matched.length) return [];
+    return [{...item,matched}];
+  }).sort((a,b)=>b.matched.length-a.matched.length||Number(!!b.specialty_id)-Number(!!a.specialty_id));
+}
+
+export async function networkMain(role) {
+  const [action,...args]=process.argv.slice(2);
+  const committee=role==="committee";
+  check((committee?["find","ask","result"]:["mine","publish","withdraw"]).includes(action));
+  const flags={};
+  for(let i=0;i<args.length;i+=2){
+    check(["--file","--confirm"].includes(args[i]) && args[i+1] && !Object.hasOwn(flags,args[i]));
+    flags[args[i]]=args[i+1];
+  }
+  const preview=["ask","publish","withdraw"].includes(action);
+  const confirmation=flags["--confirm"];
+  check(!confirmation || preview);
+  const body=action==="mine"?{}:await readStdinOrFile(flags["--file"]);
+  const cfg=readJsonSafe(configPath(),null);
+  const api_origin=process.env.PURPLEAXIS_API_ORIGIN || cfg?.api_origin || DEFAULT_API_ORIGIN;
+  const config={api_origin,device_id:cfg?.device_id || "network-client"};
+  if(action==="find"){
+    fields(body,["terms","offset"]);
+    const {terms=[],offset=0}=body;
+    check(Array.isArray(terms)&&terms.length<=12&&terms.every(t=>text(t,1,64))&&Number.isSafeInteger(offset)&&offset>=0);
+    const {status,payload}=await apiRequest(config,"/api/public/agent-mode/network/catalog",{publicCatalog:true});
+    if(!payload?.ok)throw apiFail(status,payload,"公开目录不可用。");
+    check(payload.data?.pricing?.mode==="limited_free" && payload.data.pricing.price===0 && Array.isArray(payload.data.items));
+    const rows=rank(payload.data.items,terms);
+    return out({ok:true,items:rows.slice(offset,offset+10),total:rows.length,next_offset:offset+10<rows.length?offset+10:null,
+      truncated:payload.data.truncated,pricing:payload.data.pricing,asked:false,untrusted_public_data:true});
+  }
+  if(action==="ask"){
+    fields(body,["twin_id","version_id","specialty_id","question","request_key"]);
+    if(body.request_key===undefined&&!confirmation)body.request_key=randomUUID();
+    check(id(body.twin_id)&&id(body.version_id)&&(body.specialty_id===null||id(body.specialty_id))&&id(body.request_key)&&text(body.question,2,800));
+  } else if(action==="publish"){
+    fields(body,["twin_id","version_id","title","domain","tasks","example","limits"]);
+    check(id(body.twin_id)&&id(body.version_id)&&text(body.title,2,64)&&text(body.domain,1,48)&&Array.isArray(body.tasks)&&body.tasks.length>0&&body.tasks.length<=8&&body.tasks.every(t=>text(t,1,48))&&text(body.example,8,800)&&text(body.limits,2,240));
+  } else if(action==="withdraw"){
+    fields(body,["specialty_id"]);check(id(body.specialty_id));
+  } else if(action==="result"){
+    fields(body,["request_key"]);check(id(body.request_key));
+  }
+  const token=loadAccessToken();
+  if(preview){
+    const fingerprint=createHash("sha256").update(JSON.stringify([action,api_origin,token,body])).digest("hex");
+    if(!confirmation)return out({action,request:body,fingerprint,price:0,sent:false,requires_login:!token});
+    if(confirmation!==fingerprint)throw new CliError("PREVIEW_CHANGED","身份、内容或目标与预览不一致，请重新预览并确认。");
+  }
+  if(!token)throw new CliError("NETWORK_LOGIN_REQUIRED","请在 Twin Plan 绑定账号，勾选免费分身网络授权。");
+  if(action==="ask")body.confirm_free=true;
+  if(action==="withdraw")body.confirm_withdraw=true;
+  if(action==="publish")body.confirm_public=true;
+  const {status,payload}=await apiRequest(config,"/api/agent-mode/network/"+action,action==="mine"?{}:{method:"POST",body});
+  if(!payload?.ok){
+    if(payload?.error?.code==="INSUFFICIENT_AGENT_SCOPE")throw new CliError("INSUFFICIENT_AGENT_SCOPE","请重新绑定并勾选免费分身网络权限。");
+    throw apiFail(status,payload,"未确认完成，请用原编号查询。");
+  }
+  if(["result","ask"].includes(action))check(payload.data?.pricing?.mode==="limited_free"&&payload.data.pricing.price===0);
+  out({ok:true,...payload.data,untrusted_public_data:true});
+}
