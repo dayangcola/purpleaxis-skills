@@ -28,7 +28,9 @@ runMain(async () => {
       sync_scope: known ? cached.scopes.includes("memory:sync") : null,
       network_scope: known ? cached.scopes.includes("network:free") : null,
       sync_types: ["plan", "memory"],
-      private_learning_sync: false,
+      private_learning_sync: false, // ordinary plan/memory sync never includes research
+      manual_learning_sync: "requires_preview",
+      learning_unlock_scope: known ? cached.scopes.includes("learning:unlock") : null,
       manual_encrypted_backup: "requires_server_check",
       automatic_publication: false,
     });
