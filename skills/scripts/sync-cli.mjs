@@ -31,6 +31,10 @@ const JOURNAL_WRITERS = ["purpleaxis-start", "purpleaxis-twin-plan"];
 const READERS = STATUS_SKILLS.filter((name) => !JOURNAL_WRITERS.includes(name));
 const FORBIDDEN = {
   "specialty-schema.mjs": STATUS_SKILLS.filter((name) => !PA_CLI_SKILLS.includes(name)),
+  "learning-store.mjs": STATUS_SKILLS.filter((name) => name !== "purpleaxis-twin-plan"),
+  "backup.mjs": STATUS_SKILLS.filter((name) => name !== "purpleaxis-twin-plan"),
+  "learn.mjs": STATUS_SKILLS.filter((name) => name !== "purpleaxis-twin-plan"),
+  "specialty-drafts.mjs": STATUS_SKILLS.filter((name) => name !== "purpleaxis-twin-plan"),
   "creator-preview.mjs": STATUS_SKILLS.filter((name) => name !== "purpleaxis-twin-plan"),
   "creator-contract.mjs": STATUS_SKILLS.filter((name) => name !== "purpleaxis-twin-plan"),
   "journal-write.mjs": READERS,
@@ -100,6 +104,10 @@ syncFile("atomic-file.mjs", [...LOCAL_STORE_SKILLS, ...PA_CLI_SKILLS], 0o644);
 syncFile("agent-client.mjs", PA_CLI_SKILLS, 0o644);
 syncFile("network-client.mjs", PA_CLI_SKILLS, 0o644);
 syncFile("network-ask.mjs", ["purpleaxis-committee"], 0o755, "scripts", "network.mjs");
+syncFile("learning-store.mjs", ["purpleaxis-twin-plan"], 0o644);
+syncFile("backup.mjs", ["purpleaxis-twin-plan"], 0o755);
+syncFile("learn.mjs", ["purpleaxis-twin-plan"], 0o755);
+syncFile("specialty-drafts.mjs", ["purpleaxis-twin-plan"], 0o644);
 syncFile("network-creator.mjs", ["purpleaxis-twin-plan"], 0o755, "scripts", "network.mjs");
 syncFile("pa-cli.mjs", ["purpleaxis-twin-plan"], 0o755);
 syncFile("committee-cli.mjs", ["purpleaxis-committee"], 0o755, "scripts", "pa-cli.mjs");

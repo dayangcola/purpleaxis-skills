@@ -99,6 +99,9 @@ export async function apiRequest(cfg, apiPath, options = {}) {
   const safeOrigin = validateApiOrigin(cfg.api_origin);
   const requestUrl = new URL(apiPath, safeOrigin);
   const token = options.publicCatalog ? null : loadAccessToken();
+  if (options.expectedToken !== undefined && token !== options.expectedToken) {
+    throw new CliError("PREVIEW_CHANGED", "账号已切换，请重新预览。");
+  }
   const headers = {
     accept: "application/json",
     "user-agent": `purpleaxis-agent-cli/${PURPLEAXIS_SKILLS_VERSION}`,
