@@ -8,6 +8,15 @@ const text = (s, min, max) =>
   s.trim().length >= min &&
   s.length <= max &&
   !/[\u0000-\u001f]|[\w.+-]+@[\w.-]+\.[a-z]{2,}|0x[a-f0-9]{40}|1[3-9]\d{9}|pa_at_[\w-]+/i.test(s);
+// The warning is local preview metadata. It must never be added to the question or API payload.
+const ASK_RISK_NOTICE =
+  "确认后，紫色轴线平台会保存完整问题并交给 AI 处理，使用现有 AI 额度。仓位、成本和金额可能透露资产规模。可以改为比例或区间，也可以取消。";
+function validQuestion(question) {
+  if (!text(question, 2, 800) || question !== question.trim()) return false;
+  const normalized = question.normalize("NFKC").replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/gu, "");
+  if (normalized !== normalized.trim() || !text(normalized, 2, 800)) return false;
+  return !/(?:密码|口令|验证码|私钥|助记词|访问令牌|交易账号|银行卡号|身份证号|password|passcode|private[ _-]?key|seed phrase|api[ _-]?key|access[ _-]?token|otp)\s*(?:是|为|[:=]|\s)\s*\S|(?:密码|验证码|口令)\d{4,}|(?:^|[^a-f0-9])[a-f0-9]{64}(?![a-f0-9])|\b(?:sk-[a-z0-9_-]{16,}|bearer\s+\S+|eyJ[\w-]{12,}\.[\w-]+\.[\w-]+)/iu.test(normalized);
+}
 function check(ok) {
   if (!ok) throw new CliError("INVALID_NETWORK_INPUT", "请按免费网络说明核对字段、版本和隐私信息。");
 }
@@ -95,7 +104,7 @@ export async function networkMain(role, materialDrafts, bindPublication) {
         id(body.version_id) &&
         (body.specialty_id === null || id(body.specialty_id)) &&
         id(body.request_key) &&
-        text(body.question, 2, 800),
+        validQuestion(body.question),
     );
   } else if (action === "publish") {
     fields(body, [
@@ -144,7 +153,7 @@ export async function networkMain(role, materialDrafts, bindPublication) {
   }
   const token = loadAccessToken();
   if (preview) {
-    const binding = sharing ? bindPublication(input.note, body) : null;
+    const binding = sharing ? bindPublication(input.note, body) : action === "ask" ? ASK_RISK_NOTICE : null;
     const fingerprint = createHash("sha256")
       .update(JSON.stringify([command, api_origin, token, body, binding]))
       .digest("hex");
@@ -152,6 +161,7 @@ export async function networkMain(role, materialDrafts, bindPublication) {
       return out({
         action: command,
         request: input,
+        ...(action === "ask" ? { risk_notice: ASK_RISK_NOTICE } : {}),
         ...(sharing ? { outbound: { ...body, confirm_public: true } } : {}),
         ...(action === "publish"
           ? { knowledge_scope: body.knowledge_refs === undefined ? "existing_public" : "selected_only" }

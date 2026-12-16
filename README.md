@@ -1,6 +1,6 @@
 # PurpleAxis Skills · 紫色轴线
 
-**2.0.0-alpha.7 公开测试版** · [更新记录](CHANGELOG.md)
+**2.0.0-alpha.8 公开测试版** · [更新记录](CHANGELOG.md)
 
 让你的 AI 助手接续上次的研究、学习与复盘。六个技能可以单装，也可以共用一个本地工作区。支持 Codex、Claude Code、Cursor 等可读取 SKILL.md 的工具。
 
@@ -84,7 +84,7 @@ cp -R purpleaxis-skills/skills/purpleaxis-* ~/.codex/skills/
 | [`purpleaxis-decision-passport`](skills/purpleaxis-decision-passport/SKILL.md) | “帮我做个决策盲区体检” | 90 秒测出决策风格与认知盲区，生成 `CLAUDE.md` 个人规则与分身草稿 | 经你同意后生成在线《决策护照卡》与人群分布对比 |
 | [`purpleaxis-trade-check`](skills/purpleaxis-trade-check/SKILL.md) | “我想半仓抄底某标的，帮我体检” | 本地脚本对照 12 种常见致命交易病症 + 一正一反历史镜像 | — |
 | [`purpleaxis-market-radar`](skills/purpleaxis-market-radar/SKILL.md) | “查这只票的一手异动源头 / 推荐免费工具” | 五大市场官方公告/IR/链上信源路由 + Agent 友好免费工具清单 | 联网检索使用你的 AI 自带的搜索能力 |
-| [`purpleaxis-committee`](skills/purpleaxis-committee/SKILL.md) | “这件事适合问谁”或“找个反方看我的判断” | 本地推演、公开专长快照匹配、脱敏问题预览 | 匿名浏览旧版画像目录。明确拉卡后才使用额度。经确认向公开分身提问，使用现有 AI 额度 |
+| [`purpleaxis-committee`](skills/purpleaxis-committee/SKILL.md) | “这件事适合问谁”或“找个反方看我的判断” | 本地推演、公开专长快照匹配、仓位问题预览和风险提示 | 匿名浏览旧版画像目录。明确拉卡后才使用额度。经确认向公开分身提问，使用现有 AI 额度 |
 | [`purpleaxis-twin-plan`](skills/purpleaxis-twin-plan/SKILL.md) | “存为持仓计划 / 同步手机阿喜 / 发布我的分身” | 读写本地计划与纪律（文件夹可放进你自己的 iCloud / Google Drive） | 经你同意后与手机 PWA **阿喜** 同步计划与记忆，手机提醒须另行设置；发布脱敏公开分身 |
 
 > 大师席位是基于公开著作与访谈的**风格模拟**，不代表本人观点，与本人无任何关联；链上席位是对一组公开地址的**群体统计画像**。
@@ -96,7 +96,8 @@ cp -R purpleaxis-skills/skills/purpleaxis-* ~/.codex/skills/
 - **你的对话由你正在使用的 AI 服务处理**（例如 Anthropic、OpenAI、Google）。紫色轴线技能本身不运行模型，也管不到这一层。
 - **紫色轴线服务器默认不保存你的计划和纪律**：它们写在你电脑上的紫色轴线文件夹（默认 `~/.purpleaxis/`，可用环境变量 `PURPLEAXIS_HOME` 改到自己的云盘目录，所有技能都认这个变量）。
 - **哪些操作会联网、发什么**：
-  - 浏览公开目录不附带登录凭证和设备编号。旧命令显式指定的主题会随查询发出。拉取卡片会发送所选编号或主题、随机设备编号和已有登录凭证。服务端可能结合 IP 计算额度。**不发送**你的仓位、金额或本地计划。
+  - 浏览公开目录不附带登录凭证和设备编号。旧命令显式指定的主题会随查询发出。拉取卡片会发送所选编号或主题、随机设备编号和已有登录凭证。服务端可能结合 IP 计算额度。目录浏览和拉卡不会发送你的仓位、金额或本地计划。
+  - 向分身提问时，只有你核对并确认的完整问题会随目标和请求编号发送。平台会保存问答并交给 AI 处理。仓位、成本和金额可能透露资产规模，可以改为比例或区间，也可以取消。不要在问题中写入密码、验证码、私钥或助记词。
   - 生成在线《决策护照卡》：只在你确认后，上传脱敏后的画像 JSON（不含聊天原文）；拿到卡片链接的人都能看到这张卡。
   - 绑定账号 / 同步 / 发布分身：只在你明确同意后执行。
 - **绑定账号不会自动开启同步**：登录后依然默认只存本地；只有你明确同意并运行 `config --privacy cloud_sync` 后，计划和纪律才会上传到你的紫色轴线账号。随时可以用 `node <skill-dir>/scripts/pa-cli.mjs config --privacy local_only` 切回。
@@ -106,7 +107,11 @@ cp -R purpleaxis-skills/skills/purpleaxis-* ~/.codex/skills/
 
 ## 免费分身网络
 
-[打开网页](https://app.purpleaxis.xyz/discover/network) 或向助手说“帮我找能核对现金流的分身，先别发送问题”。按公开标签检索，不传本地档案。选择对象、核对脱敏问题和版本，确认后才发送。平台保存对话并生成 AI 回答，使用现有 AI 额度，限时免费。
+[打开网页](https://app.purpleaxis.xyz/discover/network) 或向助手说“帮我找能核对现金流的分身，先别发送问题”。按公开标签检索，不传本地档案。提问使用现有 AI 额度，限时免费。
+
+> 帮我找一个擅长组合风控的分身。我持有甲公司 1200 股，成本每股 42 元，占组合 35%。请问它，我应该先核查哪些集中风险？先给我看预览。
+
+助手会展示分身、专长、版本、完整问题和风险提示。你可以保留具体数字，也可以说“只保留仓位比例，再给我看一遍”。确认后才会按预览原文发送。回答由 AI 分身生成，不代表本人答复。
 
 升级后如需问答或发布，请在 Twin Plan 重新绑定，在连接页主动勾选免费网络授权。旧令牌不能直接提问。见 [查找和提问](skills/purpleaxis-committee/references/network.md) 与 [发布和查看咨询](skills/purpleaxis-twin-plan/references/network.md)。
 
