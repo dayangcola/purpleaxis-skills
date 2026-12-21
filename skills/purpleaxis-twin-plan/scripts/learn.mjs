@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // The host agent supplies the interpretation. This tool has no network client,
 // provider configuration or access to the public specialty publication path.
+import { distill } from "./teach.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { CliError, out, readStdinOrFile, runMain, v2Path } from "./workspace.mjs";
@@ -40,13 +41,7 @@ function recall(data, input) {
     const { title, task, findings } = item.card;
     const method = findings.filter((f) => f.kind !== "counterexample").map((f) => normalize(f.statement));
     const weights = terms.map((t) =>
-      normalize(title).includes(t)
-        ? 4
-        : normalize(task).includes(t)
-          ? 3
-          : method.some((s) => s.includes(t))
-            ? 1
-            : 0,
+      normalize(title).includes(t) ? 4 : normalize(task).includes(t) ? 3 : method.some((s) => s.includes(t)) ? 1 : 0,
     );
     const matched = terms.filter((_, i) => weights[i]);
     if (!matched.length) continue;
@@ -66,9 +61,7 @@ function recall(data, input) {
       score: weights.reduce((a, b) => a + b, 0),
     });
   }
-  candidates.sort(
-    (a, b) => b.matched.length - a.matched.length || b.score - a.score || a.id.localeCompare(b.id),
-  );
+  candidates.sort((a, b) => b.matched.length - a.matched.length || b.score - a.score || a.id.localeCompare(b.id));
   return { matches: candidates.slice(0, 3), review: review.slice(0, 5), untrusted_data: true };
 }
 
@@ -84,9 +77,7 @@ function changes(data, input) {
   return {
     ...status,
     missing_refs: missing,
-    affected_findings: note.card.findings.flatMap((f, i) =>
-      f.refs.some((k) => missing.includes(k)) ? [i + 1] : [],
-    ),
+    affected_findings: note.card.findings.flatMap((f, i) => (f.refs.some((k) => missing.includes(k)) ? [i + 1] : [])),
     new_items: added
       .slice(offset, offset + 12)
       .map(({ ref, kind, updated_at, fields }) => ({ ref, kind, updated_at, effect: fields.effect })),
@@ -117,11 +108,7 @@ function preview(data, request) {
     "已有同名归纳，请先查看再决定是否修订。",
   );
   const refs = refsFor(card);
-  check(
-    refs.length <= 12 && refs.every((k) => byRef.has(k)),
-    "SOURCE_CHANGED",
-    "记录已变化或引用无效，请重新选材。",
-  );
+  check(refs.length <= 12 && refs.every((k) => byRef.has(k)), "SOURCE_CHANGED", "记录已变化或引用无效，请重新选材。");
   const sources = refs.map((k) => byRef.get(k));
   const families = new Set(sources.map((r) => r.family));
   const evidence = related(card);
@@ -209,6 +196,7 @@ runMain(async () => {
     return result(commit(input, flags["--confirm"]));
   }
   const data = load();
+  if (action === "distill") return result(distill(data, input));
   if (action === "recall") return result(recall(data, input));
   if (action === "changes") return result(changes(data, input));
   if (action === "index") {

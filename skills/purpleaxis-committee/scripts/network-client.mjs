@@ -51,13 +51,34 @@ async function publicCatalog(config) {
   return payload.data;
 }
 
+// Compare the current question with public labels only, never with notes or positions.
+const researchTopics = [
+  ["估值", /估值|市盈率|市净率|安全边际|目标价/],
+  ["回款", /回款|应收|现金流|收现/],
+  ["订单", /订单|合同兑现|签约|交付/],
+  ["盈利", /盈利|利润|毛利|净利|扣非/],
+  ["竞争", /竞争|壁垒|市占率|市场份额|护城河/],
+  ["供应链", /产业链|供应链|上下游|国产替代|替代供应商/],
+  ["政策", /法案|监管|政策|出口管制|制裁/],
+  ["半导体", /半导体|芯片|晶圆|光刻/],
+];
+function matchingTopics(question, row) {
+  const labels = [row.title, row.domain, ...(Array.isArray(row.tasks) ? row.tasks : [])]
+    .filter((value) => typeof value === "string")
+    .join(" ")
+    .normalize("NFKC");
+  return researchTopics
+    .filter(([, pattern]) => pattern.test(question) && pattern.test(labels))
+    .map(([topic]) => topic);
+}
+
 // Match only published, parseable methods for the already selected identity and version.
 // A catalog fetch carries neither the question nor the caller's credentials.
 export function matchResearchMethod(items, request, companyResearch = false) {
   const q = request.question.normalize("NFKC");
   const company =
     companyResearch || /公司|个股|股票|财报|估值|市盈率|基本面|值得买入|年报|季报|股价|毛利率|上市企业/.test(q);
-  const industry = /行业|产业链|半导体|供应链/.test(q);
+  const industry = /行业|产业链|半导体|供应链|晶圆|国产替代/.test(q);
   const generic = (reason) => ({ specialty_id: null, reason });
   if (/不用专长|不使用专长|只用公共研究|普通分身|不要套用/.test(q)) return generic("opt_out");
   if (!companyResearch && /比特币|以太坊|外汇|黄金|加密货币|基金|债券/.test(q) && !industry)
@@ -79,14 +100,21 @@ export function matchResearchMethod(items, request, companyResearch = false) {
       ((company && row.method_tags.includes("company")) || (industry && row.method_tags.includes("industry")))
     );
   });
-  if (matches.length !== 1) return generic(matches.length ? "ambiguous" : "no_match");
-  const { specialty_id, title, limits, linked_count } = matches[0];
-  return { specialty_id, title, limits, linked_count, reason: "matched" };
+  if (!matches.length) return generic("no_match");
+  const candidates = matches.map((row) => ({ row, topics: matchingTopics(q, row) }));
+  // Require a unique method covering all matched topics. Never break ties by catalog order.
+  const union = new Set(candidates.flatMap((c) => c.topics));
+  const leaders = candidates.filter((c) => c.topics.length === union.size);
+  if (leaders.length !== 1) return generic("ambiguous");
+  const { row, topics } = leaders[0];
+  const { specialty_id, title, limits, linked_count } = row;
+  return { specialty_id, title, limits, linked_count, reason: "matched", matched_topics: topics };
 }
 
-export async function networkMain(role, materialDrafts, bindPublication) {
+export async function networkMain(role, materialDrafts, bindPublication, bindTeaching) {
   const [command, ...args] = process.argv.slice(2);
-  const sharing = command === "share";
+  const teaching = command === "teach";
+  const sharing = command === "share" || teaching;
   const action = sharing ? "publish" : command;
   const committee = role === "committee";
   check((committee ? ["find", "ask", "result"] : ["mine", "materials", "publish", "withdraw"]).includes(action));
@@ -103,9 +131,10 @@ export async function networkMain(role, materialDrafts, bindPublication) {
   check(!confirmation || preview);
   const isRead = action === "mine" || action === "materials";
   const input = isRead ? {} : await readStdinOrFile(flags["--file"]);
-  if (sharing) fields(input, ["note", "public"]);
+  if (sharing) fields(input, [teaching ? "sources" : "note", "public"]);
   let body = sharing ? input.public : input;
   const method = action === "publish" && body?.method;
+  if (teaching) check(method && typeof bindTeaching === "function" && input.sources);
   if (method) {
     fields(body, ["twin_id", "version_id", "title", "domain", "tasks", "limits", "knowledge_refs", "method"]);
     const labels = { scope: "适用", evidence: "取证", judgment: "判断", exception: "例外", revision: "改判" };
@@ -254,7 +283,13 @@ export async function networkMain(role, materialDrafts, bindPublication) {
   }
   const token = loadAccessToken();
   if (preview) {
-    const binding = sharing ? bindPublication(input.note, body) : action === "ask" ? ASK_RISK_NOTICE : null;
+    const binding = teaching
+      ? bindTeaching(input.sources, body)
+      : sharing
+        ? bindPublication(input.note, body)
+        : action === "ask"
+          ? ASK_RISK_NOTICE
+          : null;
     const fingerprint = createHash("sha256")
       .update(JSON.stringify([command, api_origin, token, body, binding]))
       .digest("hex");
@@ -262,6 +297,16 @@ export async function networkMain(role, materialDrafts, bindPublication) {
       return out({
         action: command,
         request: input,
+        ...(teaching
+          ? {
+              local_review: {
+                supporting_cases: binding.case_count,
+                counterexamples: binding.counterexamples,
+                notes_saved: false,
+              },
+              directory: { title: body.title, domain: body.domain, tasks: body.tasks, limits: body.limits },
+            }
+          : {}),
         ...(selection ? { method_selection: selection, untrusted_public_data: true } : {}),
         ...(action === "ask" ? { risk_notice: ASK_RISK_NOTICE } : {}),
         ...(method
@@ -354,6 +399,7 @@ export async function networkMain(role, materialDrafts, bindPublication) {
       request_key,
       view,
       status: "completed",
+      ...(payload.data.research_basis ? { research_basis: payload.data.research_basis } : {}),
       answer: { ...common, ...section },
       untrusted_public_data: true,
     });

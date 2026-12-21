@@ -12,6 +12,7 @@ import {
 import { networkMain } from "./network-client.mjs";
 import { deriveSpecialties } from "./specialty-drafts.mjs";
 
+import { bindTeaching } from "./teach.mjs";
 import { bindPublication } from "./learning-store.mjs";
 
 runMain(async () => {
@@ -35,7 +36,7 @@ runMain(async () => {
       automatic_publication: false,
     });
   }
-  if (process.argv[2] !== "suggest") return networkMain("creator", deriveSpecialties, bindPublication);
+  if (process.argv[2] !== "suggest") return networkMain("creator", deriveSpecialties, bindPublication, bindTeaching);
   if (process.argv.length !== 3) throw new CliError("INVALID_NETWORK_INPUT", "本机提炼无需上传文件或凭证。");
   const { state } = readWorkspace();
   const reviews = new Map(

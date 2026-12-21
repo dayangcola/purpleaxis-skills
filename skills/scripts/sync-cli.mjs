@@ -37,6 +37,7 @@ const FORBIDDEN = {
   "twin.mjs": STATUS_SKILLS.filter((name) => name !== "purpleaxis-twin-plan"),
   "backup.mjs": STATUS_SKILLS.filter((name) => name !== "purpleaxis-twin-plan"),
   "learn.mjs": STATUS_SKILLS.filter((name) => name !== "purpleaxis-twin-plan"),
+  "teach.mjs": STATUS_SKILLS.filter((name) => name !== "purpleaxis-twin-plan"),
   "specialty-drafts.mjs": STATUS_SKILLS.filter((name) => name !== "purpleaxis-twin-plan"),
   "creator-preview.mjs": STATUS_SKILLS.filter((name) => name !== "purpleaxis-twin-plan"),
   "creator-contract.mjs": STATUS_SKILLS.filter((name) => name !== "purpleaxis-twin-plan"),
@@ -112,6 +113,7 @@ syncFile("learning-snapshot.mjs", ["purpleaxis-twin-plan"], 0o644);
 syncFile("learning-merge.mjs", ["purpleaxis-twin-plan"], 0o644);
 syncFile("twin.mjs", ["purpleaxis-twin-plan"], 0o755);
 syncFile("backup.mjs", ["purpleaxis-twin-plan"], 0o755);
+syncFile("teach.mjs", ["purpleaxis-twin-plan"], 0o644);
 syncFile("learn.mjs", ["purpleaxis-twin-plan"], 0o755);
 syncFile("specialty-drafts.mjs", ["purpleaxis-twin-plan"], 0o644);
 syncFile("network-creator.mjs", ["purpleaxis-twin-plan"], 0o755, "scripts", "network.mjs");
