@@ -52,16 +52,33 @@ export async function networkMain(role, materialDrafts, bindPublication) {
   );
   const flags = {};
   for (let i = 0; i < args.length; i += 2) {
-    check(["--file", "--confirm"].includes(args[i]) && args[i + 1] && !Object.hasOwn(flags, args[i]));
+    check(["--file", "--confirm", "--view"].includes(args[i]) && args[i + 1] && !Object.hasOwn(flags, args[i]));
     flags[args[i]] = args[i + 1];
   }
+  const view = flags["--view"];
+  check(!view || (command === "result" && ["evidence", "sources", "conditions"].includes(view)));
   const preview = ["ask", "publish", "withdraw"].includes(action);
   const confirmation = flags["--confirm"];
   check(!confirmation || preview);
   const isRead = action === "mine" || action === "materials";
   const input = isRead ? {} : await readStdinOrFile(flags["--file"]);
   if (sharing) fields(input, ["note", "public"]);
-  const body = sharing ? input.public : input;
+  let body = sharing ? input.public : input;
+  const method = action === "publish" && body?.method;
+  if (method) {
+    fields(body, ["twin_id", "version_id", "title", "domain", "tasks", "limits", "knowledge_refs", "method"]);
+    const labels = { scope: "适用", evidence: "取证", judgment: "判断", exception: "例外", revision: "改判" };
+    fields(method, Object.keys(labels));
+    const parts = Object.entries(labels).map(([key, label]) => {
+      const value = method[key];
+      check(text(value, 2, 145) && !/[｜|]/u.test(value));
+      return label + "：" + value;
+    });
+    const { method: _, ...draft } = body;
+    body = { ...draft, example: "研究方法 v1｜" + parts.join("｜"), knowledge_refs: draft.knowledge_refs ?? [] };
+    const visible = JSON.stringify(body).normalize("NFKC");
+    check(!/密码|私钥|助记词|验证码|访问令牌|我的持仓|我的成本|我持有|\d+(?:\.\d+)?\s*(?:股|元|万元|%|手)|https?:|(?:research|method|rule|review|evidence)_|bearer\s|sk-[\w-]{12,}|pa_at_|@|0x[0-9a-f]{40}/iu.test(visible));
+  }
   const cfg = readJsonSafe(configPath(), null);
   const api_origin = process.env.PURPLEAXIS_API_ORIGIN || cfg?.api_origin || DEFAULT_API_ORIGIN;
   const config = { api_origin, device_id: cfg?.device_id || "network-client" };
@@ -162,7 +179,8 @@ export async function networkMain(role, materialDrafts, bindPublication) {
         action: command,
         request: input,
         ...(action === "ask" ? { risk_notice: ASK_RISK_NOTICE } : {}),
-        ...(sharing ? { outbound: { ...body, confirm_public: true } } : {}),
+        ...(method ? { public_method: true, notice: "任何人都能复制公开方法，撤回不能收回已保存的副本。请逐项核对是否可识别私人经历。" } : {}),
+        ...(sharing || method ? { outbound: { ...body, confirm_public: true } } : {}),
         ...(action === "publish"
           ? { knowledge_scope: body.knowledge_refs === undefined ? "existing_public" : "selected_only" }
           : {}),
@@ -220,6 +238,20 @@ export async function networkMain(role, materialDrafts, bindPublication) {
       sent: false,
       untrusted_public_data: true,
     });
+  }
+  if (view && payload.data.status === "completed") {
+    // Always refetch with the original key and current authorization. No new question or local cache.
+    const { answer, interaction, request_key } = payload.data;
+    check(request_key === body.request_key);
+    if (interaction?.kind !== "public_research" || interaction.version !== 1 ||
+        !Array.isArray(interaction.actions) || !interaction.actions.some(item => item?.id === view) || !answer)
+      throw new CliError("VIEW_UNAVAILABLE", "本次回答没有该内容。请查看原回答，不要重新提交。");
+    const common = { summary: answer.summary, asOf: answer.asOf, researchStatus: answer.researchStatus };
+    const section = view === "sources" ? { sources: answer.sources }
+      : view === "conditions" ? { executiveSummary: answer.executiveSummary, dataCaveats: answer.dataCaveats }
+      : { executiveSummary: answer.executiveSummary, reasons: answer.reasons, sources: answer.sources };
+    return out({ ok: true, request_key, view, status: "completed", answer: { ...common, ...section },
+      untrusted_public_data: true });
   }
   out({ ok: true, ...payload.data, untrusted_public_data: true });
 }

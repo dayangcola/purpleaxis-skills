@@ -18,7 +18,7 @@ import path from "node:path";
 
 import { journalKinds, validEntry, validLinks } from "./journal-schema.mjs";
 
-export const PURPLEAXIS_SKILLS_VERSION = "2.0.0-alpha.8";
+export const PURPLEAXIS_SKILLS_VERSION = "2.0.0-alpha.9";
 export const MAX_LOCAL_JSON_BYTES = 64 * 1024;
 
 const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
