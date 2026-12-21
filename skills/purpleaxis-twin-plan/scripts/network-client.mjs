@@ -10,23 +10,21 @@ const text = (s, min, max) =>
   !/[\u0000-\u001f]|[\w.+-]+@[\w.-]+\.[a-z]{2,}|0x[a-f0-9]{40}|1[3-9]\d{9}|pa_at_[\w-]+/i.test(s);
 // The warning is local preview metadata. It must never be added to the question or API payload.
 const ASK_RISK_NOTICE =
-  "确认后，紫色轴线平台会保存完整问题并交给 AI 处理，使用现有 AI 额度。仓位、成本和金额可能透露资产规模。可以改为比例或区间，也可以取消。";
-function validQuestion(question) {
-  if (!text(question, 2, 800) || question !== question.trim()) return false;
+  "确认后，紫色轴线平台会保存问题、回答与来源标题和链接，问题、所选摘录和明确附带的个人背景会交给 Gemini 处理，回答中可能反映这些信息，使用现有 AI 额度。仓位、成本和金额可能透露资产规模。可以改为比例或区间，也可以取消。";
+function validQuestion(question, max = 800) {
+  if (!text(question, 2, max) || question !== question.trim()) return false;
   const normalized = question.normalize("NFKC").replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/gu, "");
-  if (normalized !== normalized.trim() || !text(normalized, 2, 800)) return false;
-  return !/(?:密码|口令|验证码|私钥|助记词|访问令牌|交易账号|银行卡号|身份证号|password|passcode|private[ _-]?key|seed phrase|api[ _-]?key|access[ _-]?token|otp)\s*(?:是|为|[:=]|\s)\s*\S|(?:密码|验证码|口令)\d{4,}|(?:^|[^a-f0-9])[a-f0-9]{64}(?![a-f0-9])|\b(?:sk-[a-z0-9_-]{16,}|bearer\s+\S+|eyJ[\w-]{12,}\.[\w-]+\.[\w-]+)/iu.test(normalized);
+  if (/AIza[\w-]{20,}|-----BEGIN/.test(normalized) || normalized !== normalized.trim() || !text(normalized, 2, max))
+    return false;
+  return !/(?:密码|口令|验证码|私钥|助记词|访问令牌|交易账号|银行卡号|身份证号|password|passcode|private[ _-]?key|seed phrase|api[ _-]?key|access[ _-]?token|otp)\s*(?:是|为|[:=]|\s)\s*\S|(?:密码|验证码|口令)\d{4,}|(?:^|[^a-f0-9])[a-f0-9]{64}(?![a-f0-9])|\b(?:sk-[a-z0-9_-]{16,}|bearer\s+\S+|eyJ[\w-]{12,}\.[\w-]+\.[\w-]+)/iu.test(
+    normalized,
+  );
 }
 function check(ok) {
   if (!ok) throw new CliError("INVALID_NETWORK_INPUT", "请按免费网络说明核对字段、版本和隐私信息。");
 }
 function fields(body, list) {
-  check(
-    body &&
-      typeof body === "object" &&
-      !Array.isArray(body) &&
-      Object.keys(body).every((k) => list.includes(k)),
-  );
+  check(body && typeof body === "object" && !Array.isArray(body) && Object.keys(body).every((k) => list.includes(k)));
 }
 export function rank(items, terms) {
   const keys = [...new Set(terms.map((t) => t.trim().toLowerCase()))];
@@ -37,9 +35,53 @@ export function rank(items, terms) {
       if (keys.length && !matched.length) return [];
       return [{ ...item, matched }];
     })
-    .sort(
-      (a, b) => b.matched.length - a.matched.length || Number(!!b.specialty_id) - Number(!!a.specialty_id),
+    .sort((a, b) => b.matched.length - a.matched.length || Number(!!b.specialty_id) - Number(!!a.specialty_id));
+}
+
+async function publicCatalog(config) {
+  const { status, payload } = await apiRequest(config, "/api/public/agent-mode/network/catalog", {
+    publicCatalog: true,
+  });
+  if (!payload?.ok) throw apiFail(status, payload, "公开目录不可用。");
+  check(
+    payload.data?.pricing?.mode === "limited_free" &&
+      payload.data.pricing.price === 0 &&
+      Array.isArray(payload.data.items),
+  );
+  return payload.data;
+}
+
+// Match only published, parseable methods for the already selected identity and version.
+// A catalog fetch carries neither the question nor the caller's credentials.
+export function matchResearchMethod(items, request, companyResearch = false) {
+  const q = request.question.normalize("NFKC");
+  const company =
+    companyResearch || /公司|个股|股票|财报|估值|市盈率|基本面|值得买入|年报|季报|股价|毛利率|上市企业/.test(q);
+  const industry = /行业|产业链|半导体|供应链/.test(q);
+  const generic = (reason) => ({ specialty_id: null, reason });
+  if (/不用专长|不使用专长|只用公共研究|普通分身|不要套用/.test(q)) return generic("opt_out");
+  if (!companyResearch && /比特币|以太坊|外汇|黄金|加密货币|基金|债券/.test(q) && !industry)
+    return generic("no_match");
+  if (!company && !industry) return generic("no_match");
+  const matches = items.filter((row) => {
+    if (
+      row.twin_id !== request.twin_id ||
+      row.version_id !== request.version_id ||
+      !id(row.specialty_id) ||
+      !Number.isSafeInteger(row.linked_count) ||
+      row.linked_count < 0 ||
+      typeof row.example !== "string" ||
+      !text(row.limits, 2, 240)
+    )
+      return false;
+    return (
+      Array.isArray(row.method_tags) &&
+      ((company && row.method_tags.includes("company")) || (industry && row.method_tags.includes("industry")))
     );
+  });
+  if (matches.length !== 1) return generic(matches.length ? "ambiguous" : "no_match");
+  const { specialty_id, title, limits, linked_count } = matches[0];
+  return { specialty_id, title, limits, linked_count, reason: "matched" };
 }
 
 export async function networkMain(role, materialDrafts, bindPublication) {
@@ -47,9 +89,7 @@ export async function networkMain(role, materialDrafts, bindPublication) {
   const sharing = command === "share";
   const action = sharing ? "publish" : command;
   const committee = role === "committee";
-  check(
-    (committee ? ["find", "ask", "result"] : ["mine", "materials", "publish", "withdraw"]).includes(action),
-  );
+  check((committee ? ["find", "ask", "result"] : ["mine", "materials", "publish", "withdraw"]).includes(action));
   const flags = {};
   for (let i = 0; i < args.length; i += 2) {
     check(["--file", "--confirm", "--view"].includes(args[i]) && args[i + 1] && !Object.hasOwn(flags, args[i]));
@@ -57,6 +97,7 @@ export async function networkMain(role, materialDrafts, bindPublication) {
   }
   const view = flags["--view"];
   check(!view || (command === "result" && ["evidence", "sources", "conditions"].includes(view)));
+  let selection;
   const preview = ["ask", "publish", "withdraw"].includes(action);
   const confirmation = flags["--confirm"];
   check(!confirmation || preview);
@@ -77,7 +118,11 @@ export async function networkMain(role, materialDrafts, bindPublication) {
     const { method: _, ...draft } = body;
     body = { ...draft, example: "研究方法 v1｜" + parts.join("｜"), knowledge_refs: draft.knowledge_refs ?? [] };
     const visible = JSON.stringify(body).normalize("NFKC");
-    check(!/密码|私钥|助记词|验证码|访问令牌|我的持仓|我的成本|我持有|\d+(?:\.\d+)?\s*(?:股|元|万元|%|手)|https?:|(?:research|method|rule|review|evidence)_|bearer\s|sk-[\w-]{12,}|pa_at_|@|0x[0-9a-f]{40}/iu.test(visible));
+    check(
+      !/密码|私钥|助记词|验证码|访问令牌|我的持仓|我的成本|我持有|\d+(?:\.\d+)?\s*(?:股|元|万元|%|手)|https?:|(?:research|method|rule|review|evidence)_|bearer\s|sk-[\w-]{12,}|pa_at_|@|0x[0-9a-f]{40}/iu.test(
+        visible,
+      ),
+    );
   }
   const cfg = readJsonSafe(configPath(), null);
   const api_origin = process.env.PURPLEAXIS_API_ORIGIN || cfg?.api_origin || DEFAULT_API_ORIGIN;
@@ -92,29 +137,77 @@ export async function networkMain(role, materialDrafts, bindPublication) {
         Number.isSafeInteger(offset) &&
         offset >= 0,
     );
-    const { status, payload } = await apiRequest(config, "/api/public/agent-mode/network/catalog", {
-      publicCatalog: true,
-    });
-    if (!payload?.ok) throw apiFail(status, payload, "公开目录不可用。");
-    check(
-      payload.data?.pricing?.mode === "limited_free" &&
-        payload.data.pricing.price === 0 &&
-        Array.isArray(payload.data.items),
+    const data = await publicCatalog(config);
+    // During rollout older servers may still include method prose. Never print it.
+    const rows = rank(data.items, terms).map((row) =>
+      row.example?.startsWith("研究方法 v1") ? { ...row, example: "仅供后端推演" } : row,
     );
-    const rows = rank(payload.data.items, terms);
     return out({
       ok: true,
       items: rows.slice(offset, offset + 10),
       total: rows.length,
       next_offset: offset + 10 < rows.length ? offset + 10 : null,
-      truncated: payload.data.truncated,
-      pricing: payload.data.pricing,
+      truncated: data.truncated,
+      pricing: data.pricing,
       asked: false,
       untrusted_public_data: true,
     });
   }
   if (action === "ask") {
-    fields(body, ["twin_id", "version_id", "specialty_id", "question", "request_key"]);
+    const auto = !confirmation && body?.specialty_id === undefined;
+    fields(body, [
+      "twin_id",
+      "version_id",
+      "specialty_id",
+      "question",
+      "request_key",
+      "evidence",
+      "client_context",
+      ...(auto ? ["research_intent"] : []),
+    ]);
+    check(Buffer.byteLength(JSON.stringify([body.evidence ?? [], body.client_context])) <= 60000);
+    const safeData = (value) =>
+      typeof value === "string" &&
+      value.trim().length > 0 &&
+      validQuestion("资料" + value.trim().replace(/[\r\n\t]+/g, " "), 60002);
+    if (body.client_context != null) {
+      fields(body.client_context, ["confirmed", "positions", "preferences", "notes"]);
+      const { confirmed, ...context } = body.client_context;
+      check(confirmed === true && Object.keys(context).length > 0 && Object.values(context).every(safeData));
+    }
+    if (body.evidence !== undefined) {
+      check(Array.isArray(body.evidence));
+      for (const row of body.evidence) {
+        fields(row, ["title", "url", "excerpt"]);
+        check(text(row.title, 1, 120) && text(row.url, 1, 400) && safeData(row.excerpt));
+        let url;
+        try {
+          url = new URL(row.url);
+        } catch {
+          check(false);
+        }
+        check(
+          url.protocol === "https:" &&
+            !url.username &&
+            !url.password &&
+            !url.search &&
+            !url.hash &&
+            /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(url.hostname) &&
+            !/\.(local|internal|localhost)$/i.test(url.hostname),
+        );
+        for (const value of [row.title, row.url, row.excerpt]) {
+          check(!/AIza[\w-]{20,}|-----BEGIN|(?:持仓|成本)[:：]|我的账户|我的仓位/i.test(value) && safeData(value));
+        }
+      }
+    }
+    if (auto) {
+      check(body.research_intent === undefined || body.research_intent === "company");
+      check(id(body.twin_id) && id(body.version_id) && validQuestion(body.question));
+      const data = await publicCatalog(config);
+      selection = matchResearchMethod(data.items, body, body.research_intent === "company");
+      delete body.research_intent;
+      body.specialty_id = selection.specialty_id;
+    }
     if (body.request_key === undefined && !confirmation) body.request_key = randomUUID();
     check(
       id(body.twin_id) &&
@@ -124,16 +217,7 @@ export async function networkMain(role, materialDrafts, bindPublication) {
         validQuestion(body.question),
     );
   } else if (action === "publish") {
-    fields(body, [
-      "twin_id",
-      "version_id",
-      "title",
-      "domain",
-      "tasks",
-      "example",
-      "limits",
-      "knowledge_refs",
-    ]);
+    fields(body, ["twin_id", "version_id", "title", "domain", "tasks", "example", "limits", "knowledge_refs"]);
     // The deployed v1 API rejects extra keys. Omitted scope means existing public
     // knowledge. Never strip a scope (including []) explicitly requested by the user.
     const refs = body.knowledge_refs === undefined ? [] : body.knowledge_refs;
@@ -178,8 +262,15 @@ export async function networkMain(role, materialDrafts, bindPublication) {
       return out({
         action: command,
         request: input,
+        ...(selection ? { method_selection: selection, untrusted_public_data: true } : {}),
         ...(action === "ask" ? { risk_notice: ASK_RISK_NOTICE } : {}),
-        ...(method ? { public_method: true, notice: "任何人都能复制公开方法，撤回不能收回已保存的副本。请逐项核对是否可识别私人经历。" } : {}),
+        ...(method
+          ? {
+              public_method: true,
+              notice:
+                "标题、任务和边界会公开，授权方法全文会由后端传给 Gemini 进行推演，客户端只接收结果。请勿填写私人信息。",
+            }
+          : {}),
         ...(sharing || method ? { outbound: { ...body, confirm_public: true } } : {}),
         ...(action === "publish"
           ? { knowledge_scope: body.knowledge_refs === undefined ? "existing_public" : "selected_only" }
@@ -243,15 +334,29 @@ export async function networkMain(role, materialDrafts, bindPublication) {
     // Always refetch with the original key and current authorization. No new question or local cache.
     const { answer, interaction, request_key } = payload.data;
     check(request_key === body.request_key);
-    if (interaction?.kind !== "public_research" || interaction.version !== 1 ||
-        !Array.isArray(interaction.actions) || !interaction.actions.some(item => item?.id === view) || !answer)
+    if (
+      interaction?.kind !== "public_research" ||
+      interaction.version !== 1 ||
+      !Array.isArray(interaction.actions) ||
+      !interaction.actions.some((item) => item?.id === view) ||
+      !answer
+    )
       throw new CliError("VIEW_UNAVAILABLE", "本次回答没有该内容。请查看原回答，不要重新提交。");
     const common = { summary: answer.summary, asOf: answer.asOf, researchStatus: answer.researchStatus };
-    const section = view === "sources" ? { sources: answer.sources }
-      : view === "conditions" ? { executiveSummary: answer.executiveSummary, dataCaveats: answer.dataCaveats }
-      : { executiveSummary: answer.executiveSummary, reasons: answer.reasons, sources: answer.sources };
-    return out({ ok: true, request_key, view, status: "completed", answer: { ...common, ...section },
-      untrusted_public_data: true });
+    const section =
+      view === "sources"
+        ? { sources: answer.sources }
+        : view === "conditions"
+          ? { executiveSummary: answer.executiveSummary, dataCaveats: answer.dataCaveats }
+          : { executiveSummary: answer.executiveSummary, reasons: answer.reasons, sources: answer.sources };
+    return out({
+      ok: true,
+      request_key,
+      view,
+      status: "completed",
+      answer: { ...common, ...section },
+      untrusted_public_data: true,
+    });
   }
   out({ ok: true, ...payload.data, untrusted_public_data: true });
 }
