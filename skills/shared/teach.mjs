@@ -59,7 +59,8 @@ export function distill(data, input) {
     : data.rows.filter(
         (r) =>
           eligible(r) &&
-          (!input.query || normalize(Object.values(r.fields).flat().join(" ")).includes(normalize(input.query))),
+          (!input.query ||
+            normalize(Object.values(r.fields).flat().join(" ")).includes(normalize(input.query))),
       );
   const groups = new Map();
   for (const row of rows) {
@@ -89,6 +90,68 @@ export function distill(data, input) {
     candidates,
     next_offset: candidates.some((g) => g.record_count > offset + 12) ? offset + 12 : null,
   };
+}
+
+// Anchor every hint to the new entry. Return references only, never publish or save a draft.
+export function growth(data, input) {
+  check(shape(input, { record_id: text(128), revision: (v) => Number.isSafeInteger(v) && v > 0 }));
+  const anchor = data.byRecord.get(input.record_id);
+  check(
+    anchor && anchor.revision === input.revision && ["research", "review", "evidence"].includes(anchor.kind),
+    "SOURCE_CHANGED",
+    "该条记录已变化或不属于有效研究，请重新核对。",
+  );
+  const result = { anchor: anchor.ref, candidates: [], revisit: [], published: false };
+  if (anchor.kind === "review" && anchor.fields.basis === "unknown") return result;
+  const family = data.rows.filter((r) => r.family === anchor.family);
+  const root = family.find((r) => r.kind === "research");
+  if (!root) return result;
+  const conflict = family.some((r) => r.kind === "evidence" && r.fields.effect === "contradicts");
+  for (const item of data.latest.values()) {
+    const state = data.status(item);
+    if (state.state === "current") continue;
+    if (
+      item.related.some((ref) => data.byRef.get(ref)?.family === anchor.family) ||
+      item.related.some((ref) => data.previousFamily.get(ref) === anchor.family)
+    ) {
+      result.revisit.push({ id: item.id, revision: item.revision, state: state.state });
+    }
+  }
+  result.counterevidence = conflict;
+  if (anchor.kind === "evidence" || conflict || result.revisit.length) return result;
+  const disputed = new Set(
+    data.rows.filter((r) => r.kind === "evidence" && r.fields.effect === "contradicts").map((r) => r.family),
+  );
+  const usable = data.rows.filter(
+    (r) => eligible(r) && r.fields.basis !== "unknown" && !disputed.has(r.family),
+  );
+  const subjects = new Map(
+    usable.filter((r) => r.kind === "research").map((r) => [r.family, compact(r.fields.subject)]),
+  );
+  const topicsFor = (r) => topics.filter(([, re]) => re.test(signature(r))).map(([name]) => name);
+  for (const topic of topicsFor(anchor)) {
+    const related = usable.filter((r) => topicsFor(r).includes(topic));
+    const others = related.filter((r) => r.family !== anchor.family);
+    const peers = others.filter(
+      (r) =>
+        subjects.get(r.family) &&
+        subjects.get(r.family) !== subjects.get(anchor.family) &&
+        signature(r) !== signature(anchor),
+    );
+    if (!peers.length) continue;
+    const seen = new Set([subjects.get(anchor.family)]),
+      contents = new Set([signature(anchor)]);
+    const refs = [anchor.ref];
+    for (const peer of peers) {
+      if (seen.has(subjects.get(peer.family)) || contents.has(signature(peer))) continue;
+      seen.add(subjects.get(peer.family));
+      contents.add(signature(peer));
+      refs.push(peer.ref);
+      if (refs.length === 12) break;
+    }
+    result.candidates.push({ topic, refs, stage: "compare" });
+  }
+  return result;
 }
 
 export function bindTeaching(sources, publication) {

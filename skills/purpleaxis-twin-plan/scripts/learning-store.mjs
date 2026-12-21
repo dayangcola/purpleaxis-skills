@@ -41,7 +41,7 @@ const refsFor = (c) => [...new Set(c.findings.flatMap((f) => f.refs))];
 function check(ok, code = "INVALID_INPUT", msg = "请核对归纳范围、字段与引用编号。") {
   if (!ok) throw new CliError(code, msg);
 }
-function sourceIndex(state) {
+function sourceIndex(state, byRecord, previousFamily) {
   const records = new Map(state.records.map((r) => [r.id, r]));
   const corrected = new Set(
     state.records.filter((r) => r.kind === "evidence").map((r) => current(r).corrects?.record_id),
@@ -68,13 +68,22 @@ function sourceIndex(state) {
     );
     const family = hash([state.workspace_id, root.id]).slice(0, 20);
     const ref = hash([state.workspace_id, r.id, r.versions.length, fields]);
-    rows.push({ ref, family, kind: r.kind, revision: r.versions.length, updated_at: d.updated_at, fields });
+    const row = { ref, family, kind: r.kind, revision: r.versions.length, updated_at: d.updated_at, fields };
+    rows.push(row);
+    byRecord.set(r.id, row);
+    if (r.kind === "research") {
+      for (const [i, old] of r.versions.slice(0, -1).entries()) {
+        const prior = Object.fromEntries(
+          allowed.research.filter((k) => old[k] !== undefined).map((k) => [k, old[k]]),
+        );
+        previousFamily.set(hash([state.workspace_id, r.id, i + 1, prior]), family);
+      }
+    }
   }
   return rows.sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.ref.localeCompare(b.ref));
 }
 const filename = v2Path("agent-learning.json");
-export function load() {
-  const { mode, state } = readWorkspace();
+export function load({ mode, state } = readWorkspace()) {
   check(mode !== "legacy", "UPGRADE_REQUIRED", "仅发现旧档案，请先预览升级，不会自动迁移。");
   const store = readJsonSafe(filename, { version: 1, workspace_id: state.workspace_id, history: [] });
   return inspectLearning(state, store);
@@ -101,7 +110,9 @@ export function inspectLearning(state, store) {
     );
     latest.set(item.id, item);
   }
-  const rows = sourceIndex(state),
+  const byRecord = new Map(),
+    previousFamily = new Map();
+  const rows = sourceIndex(state, byRecord, previousFamily),
     byRef = new Map(rows.map((r) => [r.ref, r]));
   const related = (card) => {
     const families = new Set(refsFor(card).map((k) => byRef.get(k)?.family));
@@ -125,7 +136,7 @@ export function inspectLearning(state, store) {
       removed_related: removed.length,
     };
   }
-  return { store, latest, rows, byRef, related, status };
+  return { store, latest, rows, byRef, related, status, byRecord, previousFamily };
 }
 
 export {
