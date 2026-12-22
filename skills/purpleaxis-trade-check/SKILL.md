@@ -32,13 +32,13 @@ description: 买前/加仓前投资风控体检与牛熊历史案例镜像降温
 
 ## 3. 解释检查结果
 
-先展示与本人规则的冲突和已知风险，再说仍无法判断的部分。以 `checks` 为准，逐条区分 hit、clear、unknown、not_applicable。使用 `unknown_checks` 和 `missing_inputs`，旧 `not_evaluated` 仅覆盖部分项目。区间跨阈值时明确说明上下界会造成的区别。保留条件和不确定性，不显示旧风险分、交易许可或未经验证的样本比例，不把脚本启发式当作个人纪律。
+**对外全部说大白话**：不要把 `hit`、`clear`、`unknown`、`not_applicable`、`unknown_checks`、`missing_inputs` 等内部字段或英文代号直接吐给用户。先展示与本人规则的冲突和已知风险，再说仍无法判断的部分。内部核对以 `checks` 为准，逐条区分命中、通过、待补充与不适用，参考 `unknown_checks` 和 `missing_inputs`（旧 `not_evaluated` 仅覆盖部分项目）。区间跨阈值时明确说明上下界会造成的区别。保留条件和不确定性，不显示旧风险分、交易许可或未经验证的样本比例，不把脚本启发式当作个人纪律。
 
 只有用户需要且资料可核验时才给历史正反例，对照当时已知的信息再讲后续结果。没有可比资料就省略。只要求分析时到此结束，不主动弹登录或投委会菜单。
 
 ## 4. 保存
 
-明确要求保存计划后才运行 `node <skill-dir>/scripts/local-store.mjs save-local --kind plan`，用标准输入传 `symbol` 和至少四字的 `thesis`。有依据再填 `market`、`strategy`、`planned_action`、`trigger_conditions`、`invalidation_conditions` 和 `review_due_date`。更新时附原 `client_item_id` 和当前版本号。本地复盘日不会创建手机提醒。
+明确要求保存计划后才运行 `node <skill-dir>/scripts/local-store.mjs save-local --kind plan`，用标准输入传 `symbol` 和至少四字的 `thesis`。有依据再填 `market`、`strategy`、`planned_action`、`trigger_conditions`、`invalidation_conditions` 和 `review_due_date`。更新时附原 `client_item_id` 和当前版本号。本地复盘日不会创建手机提醒。首次保存成功且本机尚未登录时，可在回执末尾顺带 1 句轻提示：“已存在你的本机；如果需要跨设备同步、接手机端「阿喜」或请公开分身带背景挑刺，随时说「登录紫色轴线」即可免费注册/登录。”（每轮最多提一次，不拦路。）
 
 ### 本地记录兼容规则
 

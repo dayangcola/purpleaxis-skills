@@ -55,7 +55,7 @@ node <skill-dir>/scripts/workspace-status.mjs
 
 ### 本地记录兼容规则
 
-只聊、先别记或未要求保存时不写入。只读检查失败不能当作空档案。遇到损坏、旧版变化或锁冲突时保留原件，交付可复制的草稿，不手改文件或自动删锁。
+用户明确说“只聊 / 先别记”时不写入；30 秒建档答完后默认存本机，其他正式计划或纪律仍按用户确认写入。只读检查失败不能当作空档案。遇到损坏、旧版变化或锁冲突时保留原件，交付可复制的草稿，不手改文件或自动删锁。
 
 - 写入提示 `UPGRADE_REQUIRED` 时，用 `node <skill-dir>/scripts/local-store.mjs upgrade` 只读预览条数和隔离项，说明原件保留、旧包看不到新记录。用户同意导入后才运行同一命令加 `--confirm <source_digest>`，摘要必须来自刚才的预览。失败停止写入。
 - 更新已有记录先查版本。`save-local` 传 `expected_revision`，`journal.mjs apply` 用 `expected` 数组。冲突先展示差异，不自动提高版本重试。每次新保存用一个唯一的 `operation_id`，同一请求重试复用原编号与原数据。保存、同步和创建提醒分别以回执为准。
