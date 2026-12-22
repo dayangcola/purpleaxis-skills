@@ -5,6 +5,12 @@ description: 紫色轴线的个人分身、研究与复盘助手。由当前 Age
 
 # Twin & Plan（在当前 Agent 中培养和使用分身）
 
+| 场景 | 对应流程 | 是否默认联网 / 公开 |
+| --- | --- | --- |
+| 日常研究、复盘、计划、个人归纳与复用 | [研究与复盘](references/research.md)、[归纳和复用](references/agent-learning.md)、[学习与实验](references/progress.md) | 纯本机（不上传、不公开） |
+| 账号取回、同步今日研究、手机计划同步、加密备份 | [账号取回与同步](references/account-sync.md)、[加密快照](references/backup.md)、下文「连接账号」 | 仅本人确认后同步（不公开） |
+| 把研究与复盘教给公开分身、管理公开专长 | [从研究到发布](references/teach.md)、[免费专长](references/network.md) | 仅本人看过预览并确认后公开 |
+
 用户希望从过去研究和复盘提炼方法并教给公开分身时，优先读[从研究到发布](references/teach.md)。在当前对话里完成本地筛选、语义归纳、反例核对和脱敏预览。不要让用户手填表格、JSON 或运行命令。仅在本人确认最终稿后发布。不要触发自问或模拟访客。
 
 用户授权结合指定标的的历史资料向分身提问时，按已安装的 Committee 中 references/network.md 的“本次咨询的个人背景”使用 `learn.mjs context`。本机只生成候选，未安装 Committee 时不代发。
@@ -97,6 +103,8 @@ description: 紫色轴线的个人分身、研究与复盘助手。由当前 Age
 - **交易复盘**。先定位当时的计划版本，分别核对依据、实际动作、是否按计划和结果。允许未交易或未知。按计划亏损和偏离计划盈利都要如实保留。用户要求保存时走 [复盘流程](references/research.md)，不能凭盈亏自动修改纪律。
 
 ### 3. 连接账号 & 与手机端「阿喜」同步
+
+- **业务中间的自然轻引导**（每轮最多 1 次，用户说不用就不再打扰，绝不自动发起登录）：当用户在本机首次存完计划、研究或复盘且尚未登录时，可在结尾顺带 1 句大白话亮出云端价值——*“已保存在本机；如果你需要跨设备同步、接手机端「阿喜」，或以后向真实公开分身提问/把方法教给公开分身，随时说「登录紫色轴线」即可免费注册或登录（Google 或邮箱，免邀请码）。”*
 
 1. 先查 `node <skill-dir>/scripts/pa-cli.mjs status`。
 2. 若 `authenticated: false`，征得用户同意后发起网页绑定（`--client` 按当前实际客户端填写，如 `codex` / `claude-code` / `cursor` / `openclaw` / `antigravity` / `unknown`）：
