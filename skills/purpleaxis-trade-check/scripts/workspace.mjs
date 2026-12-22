@@ -18,7 +18,7 @@ import path from "node:path";
 
 import { journalKinds, validEntry, validLinks } from "./journal-schema.mjs";
 
-export const PURPLEAXIS_SKILLS_VERSION = "2.0.0-alpha.12";
+export const PURPLEAXIS_SKILLS_VERSION = "2.0.0-alpha.13";
 export const MAX_LOCAL_JSON_BYTES = 64 * 1024;
 
 const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
@@ -107,15 +107,15 @@ function parseJsonText(text, label) {
   }
 }
 
-export async function readStdinOrFile(fileArg) {
+export async function readStdinOrFile(fileArg, maxBytes = MAX_LOCAL_JSON_BYTES) {
   if (fileArg) {
     const resolved = path.resolve(expandHome(String(fileArg)));
     if (!resolved.toLowerCase().endsWith(".json")) {
       throw new CliError("INVALID_FILE_TYPE", "出于安全限制，--file 仅允许读取 .json 文件。");
     }
     const stat = fs.statSync(resolved);
-    if (!stat.isFile() || stat.size > MAX_LOCAL_JSON_BYTES) {
-      throw new CliError("FILE_TOO_LARGE", `输入 JSON 文件不能超过 ${MAX_LOCAL_JSON_BYTES} 字节。`);
+    if (!stat.isFile() || stat.size > maxBytes) {
+      throw new CliError("FILE_TOO_LARGE", `输入 JSON 文件不能超过 ${maxBytes} 字节。`);
     }
     return stripDangerousKeys(parseJsonText(fs.readFileSync(resolved, "utf8"), "--file"));
   }
@@ -126,8 +126,8 @@ export async function readStdinOrFile(fileArg) {
   let totalBytes = 0;
   for await (const chunk of process.stdin) {
     totalBytes += chunk.length;
-    if (totalBytes > MAX_LOCAL_JSON_BYTES) {
-      throw new CliError("INPUT_TOO_LARGE", `标准输入不能超过 ${MAX_LOCAL_JSON_BYTES} 字节。`);
+    if (totalBytes > maxBytes) {
+      throw new CliError("INPUT_TOO_LARGE", `标准输入不能超过 ${maxBytes} 字节。`);
     }
     chunks.push(chunk);
   }

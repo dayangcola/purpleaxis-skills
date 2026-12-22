@@ -117,7 +117,7 @@ export async function apiRequest(cfg, apiPath, options = {}) {
       headers,
       body: options.body ? JSON.stringify(options.body) : undefined,
       redirect: "error",
-      signal: AbortSignal.timeout(apiPath === "/api/agent-mode/network/ask" ? 80_000 : FETCH_TIMEOUT_MS),
+      signal: AbortSignal.timeout(apiPath === "/api/agent-mode/network/ask" ? 310_000 : FETCH_TIMEOUT_MS),
     });
   } catch (err) {
     throw new CliError(

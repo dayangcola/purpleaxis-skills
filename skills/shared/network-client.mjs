@@ -2,12 +2,13 @@ import { createHash, randomUUID } from "node:crypto";
 import { apiRequest, apiFail, loadAccessToken, DEFAULT_API_ORIGIN } from "./agent-client.mjs";
 import { CliError, readStdinOrFile, out, readJsonSafe, configPath } from "./workspace.mjs";
 
+const RESEARCH_INPUT_BYTES = 300_000;
 const id = (s) => typeof s === "string" && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(s);
 const text = (s, min, max) =>
   typeof s === "string" &&
   s.trim().length >= min &&
   s.length <= max &&
-  !/[\u0000-\u001f]|[\w.+-]+@[\w.-]+\.[a-z]{2,}|0x[a-f0-9]{40}|1[3-9]\d{9}|pa_at_[\w-]+/i.test(s);
+  !/[\u0000-\u001f]|[\w.+-]@[\w.-]+\.[a-z]{2,}|0x[a-f0-9]{40}|1[3-9]\d{9}|pa_at_[\w-]+/i.test(s);
 // The warning is local preview metadata. It must never be added to the question or API payload.
 const ASK_RISK_NOTICE =
   "确认后，紫色轴线平台会保存问题、回答与来源标题和链接，问题、所选摘录和明确附带的个人背景会交给 Gemini 处理，回答中可能反映这些信息，使用现有 AI 额度。仓位、成本和金额可能透露资产规模。可以改为比例或区间，也可以取消。";
@@ -20,11 +21,57 @@ function validQuestion(question, max = 800) {
     normalized,
   );
 }
-function check(ok) {
-  if (!ok) throw new CliError("INVALID_NETWORK_INPUT", "请按免费网络说明核对字段、版本和隐私信息。");
+function check(ok, detail) {
+  if (!ok) {
+    throw new CliError(
+      "INVALID_NETWORK_INPUT",
+      detail ? `输入校验失败（${detail}）。请按免费网络说明核对字段、版本和隐私信息。` : "请按免费网络说明核对字段、版本和隐私信息。",
+    );
+  }
 }
-function fields(body, list) {
-  check(body && typeof body === "object" && !Array.isArray(body) && Object.keys(body).every((k) => list.includes(k)));
+function fields(body, list, label = "请求体") {
+  check(body && typeof body === "object" && !Array.isArray(body), `${label}须为 JSON 对象`);
+  const unknown = Object.keys(body).filter((k) => !list.includes(k));
+  check(unknown.length === 0, `${label}包含不支持的字段: ${unknown.join(", ")}`);
+}
+const SENSITIVE_QUERY_KEY =
+  /(?:^|[_-])(?:token|key|secret|auth|sig|signature|session|sess|sid|cookie|code|password|passwd|pwd|email|mail|user|uid|account|phone|mobile|jwt|bearer|access_token|api_key|apikey|credential|oauth|state|nonce|ticket|csrf)(?:$|[_-])/i;
+const SENSITIVE_QUERY_VALUE =
+  /pa_at_|AIza[\w-]{20,}|sk-[\w-]{12,}|eyJ[\w-]{12,}\.|[\w.+-]@[\w.-]+\.[a-z]{2,}|(?<!\d)1[3-9]\d{9}(?!\d)/i;
+// Eastmoney report IDs can contain an 11-digit mobile-number substring.
+// Exempt only canonical, query-free PDF paths from the generic text check.
+function evidenceUrlForScreening(url) {
+  return /^https:\/\/pdf\.dfcfw\.com\/pdf\/H3_AP20\d{16}_1\.pdf$/.test(url) ? "公开研报" : url;
+}
+
+function isSafeEvidenceUrl(value) {
+  let u;
+  try {
+    u = new URL(value);
+  } catch {
+    return false;
+  }
+  if (
+    u.protocol !== "https:" ||
+    u.username ||
+    u.password ||
+    u.hash ||
+    !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(u.hostname) ||
+    /\.(local|internal|localhost)$/i.test(u.hostname)
+  )
+    return false;
+  for (const [k, v] of u.searchParams.entries()) {
+    if (SENSITIVE_QUERY_KEY.test(k) || SENSITIVE_QUERY_VALUE.test(v)) return false;
+  }
+  return true;
+}
+export function deriveMethodTags(scope) {
+  if (typeof scope !== "string") return [];
+  return [
+    ...(/上市公司|个股|股票|企业|公司|财报|基本面|业务|客户|续约|订单|回款|估值/.test(scope) ? ["company"] : []),
+    ...(/行业|产业链|产业|供应链|板块|周期|赛道/.test(scope) ? ["industry"] : []),
+    ...(/法案|提案|政策|立法|管制|制裁|监管|关税|贸易/.test(scope) ? ["policy"] : []),
+  ];
 }
 export function rank(items, terms) {
   const keys = [...new Set(terms.map((t) => t.trim().toLowerCase()))];
@@ -53,14 +100,16 @@ async function publicCatalog(config) {
 
 // Compare the current question with public labels only, never with notes or positions.
 const researchTopics = [
-  ["估值", /估值|市盈率|市净率|安全边际|目标价/],
-  ["回款", /回款|应收|现金流|收现/],
-  ["订单", /订单|合同兑现|签约|交付/],
+  ["估值", /估值|市盈率|市净率|安全边际|目标价|赔率|折现/],
+  ["回款", /回款|应收|现金流|收现|现金转换/],
+  ["订单", /订单|合同兑现|签约|交付|验收|履约/],
   ["盈利", /盈利|利润|毛利|净利|扣非/],
   ["竞争", /竞争|壁垒|市占率|市场份额|护城河/],
   ["供应链", /产业链|供应链|上下游|国产替代|替代供应商/],
-  ["政策", /法案|监管|政策|出口管制|制裁/],
+  ["政策", /法案|监管|政策|出口管制|制裁|关税/],
   ["半导体", /半导体|芯片|晶圆|光刻/],
+  ["客户与续约", /续约|续费|留存|使用量|流失率|复购|客户|renewal|retention/i],
+  ["风险与改判", /反证|证伪|改判|回撤|失效|止损|风控/],
 ];
 function matchingTopics(question, row) {
   const labels = [row.title, row.domain, ...(Array.isArray(row.tasks) ? row.tasks : [])]
@@ -79,11 +128,12 @@ export function matchResearchMethod(items, request, companyResearch = false) {
   const company =
     companyResearch || /公司|个股|股票|财报|估值|市盈率|基本面|值得买入|年报|季报|股价|毛利率|上市企业/.test(q);
   const industry = /行业|产业链|半导体|供应链|晶圆|国产替代/.test(q);
+  const policy = /法案|提案|政策|立法|管制|制裁|监管|关税/.test(q);
   const generic = (reason) => ({ specialty_id: null, reason });
   if (/不用专长|不使用专长|只用公共研究|普通分身|不要套用/.test(q)) return generic("opt_out");
-  if (!companyResearch && /比特币|以太坊|外汇|黄金|加密货币|基金|债券/.test(q) && !industry)
+  if (!companyResearch && /比特币|以太坊|外汇|黄金|加密货币|基金|债券/.test(q) && !industry && !policy)
     return generic("no_match");
-  if (!company && !industry) return generic("no_match");
+  if (!company && !industry && !policy) return generic("no_match");
   const matches = items.filter((row) => {
     if (
       row.twin_id !== request.twin_id ||
@@ -97,7 +147,9 @@ export function matchResearchMethod(items, request, companyResearch = false) {
       return false;
     return (
       Array.isArray(row.method_tags) &&
-      ((company && row.method_tags.includes("company")) || (industry && row.method_tags.includes("industry")))
+      ((company && row.method_tags.includes("company")) ||
+        (industry && row.method_tags.includes("industry")) ||
+        (policy && row.method_tags.includes("policy")))
     );
   });
   if (!matches.length) return generic("no_match");
@@ -111,11 +163,34 @@ export function matchResearchMethod(items, request, companyResearch = false) {
   return { specialty_id, title, limits, linked_count, reason: "matched", matched_topics: topics };
 }
 
+// Coverage refers to the final evidence array and stays on the device.
+function validatePublicResearch(body) {
+  check(!Object.hasOwn(body, "client_context"), "个人背景请使用 ask 预览");
+  check(id(body.request_key), "直发前生成并保留 request_key，超时按原编号查询");
+  const privateText = /(?:我|本人|咱).{0,12}(?:持有|买入|买了|账户|成本|亏损|盈利|本金|资金|资产|持股|\d+[.\d]*\s*(?:股|手|万|元|%))|持仓|仓位|成本价|本地档案|私人笔记|\/Users\/|\/home\/|my\s*(?:portfolio|position|account|cost)|\bI\s+(?:own|hold|bought)/iu;
+  for (const value of [body.question, ...(body.evidence ?? []).flatMap(e => [e.title, e.url, e.excerpt])]) {
+    check(!privateText.test(value.normalize("NFKC").replace(/[\u200b-\u200f\ufeff]/gu, "")), "可能含个人信息，请用 ask 预览");
+  }
+  check(["company", "topic"].includes(body.research_intent), "请声明 company 或 topic");
+  if (body.research_intent === "company") {
+    const topics = ["business", "orders", "financials", "valuation", "peers", "risks"];
+    fields(body.coverage, topics, "coverage");
+    for (const topic of topics) {
+      const refs = body.coverage[topic];
+      const sourced = Array.isArray(refs) && refs.length && refs.every(n => Number.isSafeInteger(n) && n > 0 && n <= (body.evidence?.length ?? 0));
+      const gap = typeof refs === "string" && /^(?:补查未得|未披露|不适用|无法联网|限定范围)：\S.+/u.test(refs);
+      check(sourced || gap, "请先补查 " + topic + "，提供来源序号或说明缺口");
+    }
+  } else check(!Object.hasOwn(body, "coverage"), "topic 无需公司检查表");
+  delete body.coverage;
+}
+
 export async function networkMain(role, materialDrafts, bindPublication, bindTeaching) {
   const [command, ...args] = process.argv.slice(2);
   const teaching = command === "teach";
   const sharing = command === "share" || teaching;
-  const action = sharing ? "publish" : command;
+  const direct = command === "ask-public";
+  const action = sharing ? "publish" : direct ? "ask" : command;
   const committee = role === "committee";
   check((committee ? ["find", "ask", "result"] : ["mine", "materials", "publish", "withdraw"]).includes(action));
   const flags = {};
@@ -126,11 +201,11 @@ export async function networkMain(role, materialDrafts, bindPublication, bindTea
   const view = flags["--view"];
   check(!view || (command === "result" && ["evidence", "sources", "conditions"].includes(view)));
   let selection;
-  const preview = ["ask", "publish", "withdraw"].includes(action);
+  const preview = !direct && ["ask", "publish", "withdraw"].includes(action);
   const confirmation = flags["--confirm"];
   check(!confirmation || preview);
   const isRead = action === "mine" || action === "materials";
-  const input = isRead ? {} : await readStdinOrFile(flags["--file"]);
+  const input = isRead ? {} : await readStdinOrFile(flags["--file"], action === "ask" ? RESEARCH_INPUT_BYTES + 64 * 1024 : undefined);
   if (sharing) fields(input, [teaching ? "sources" : "note", "public"]);
   let body = sharing ? input.public : input;
   const method = action === "publish" && body?.method;
@@ -192,59 +267,50 @@ export async function networkMain(role, materialDrafts, bindPublication, bindTea
       "request_key",
       "evidence",
       "client_context",
-      ...(auto ? ["research_intent"] : []),
+      ...(direct ? ["research_intent", "coverage"] : auto ? ["research_intent"] : []),
     ]);
-    check(Buffer.byteLength(JSON.stringify([body.evidence ?? [], body.client_context])) <= 60000);
+    check(Buffer.byteLength(JSON.stringify([body.evidence ?? [], body.client_context])) <= RESEARCH_INPUT_BYTES, "evidence 与 client_context 总大小超过 300000 字节");
     const safeData = (value) =>
       typeof value === "string" &&
       value.trim().length > 0 &&
-      validQuestion("资料" + value.trim().replace(/[\r\n\t]+/g, " "), 60002);
+      validQuestion("资料" + value.trim().replace(/[\r\n\t]+/g, " "), RESEARCH_INPUT_BYTES + 2);
     if (body.client_context != null) {
-      fields(body.client_context, ["confirmed", "positions", "preferences", "notes"]);
+      fields(body.client_context, ["confirmed", "positions", "preferences", "notes"], "client_context");
       const { confirmed, ...context } = body.client_context;
-      check(confirmed === true && Object.keys(context).length > 0 && Object.values(context).every(safeData));
+      check(confirmed === true, "client_context.confirmed 必须为 true");
+      check(Object.keys(context).length > 0 && Object.values(context).every(safeData), "client_context 至少提供一项有效文本且不含敏感凭证");
     }
     if (body.evidence !== undefined) {
-      check(Array.isArray(body.evidence));
+      check(Array.isArray(body.evidence), "evidence 须为数组");
       for (const row of body.evidence) {
-        fields(row, ["title", "url", "excerpt"]);
-        check(text(row.title, 1, 120) && text(row.url, 1, 400) && safeData(row.excerpt));
-        let url;
-        try {
-          url = new URL(row.url);
-        } catch {
-          check(false);
-        }
-        check(
-          url.protocol === "https:" &&
-            !url.username &&
-            !url.password &&
-            !url.search &&
-            !url.hash &&
-            /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(url.hostname) &&
-            !/\.(local|internal|localhost)$/i.test(url.hostname),
-        );
-        for (const value of [row.title, row.url, row.excerpt]) {
-          check(!/AIza[\w-]{20,}|-----BEGIN|(?:持仓|成本)[:：]|我的账户|我的仓位/i.test(value) && safeData(value));
+        fields(row, ["title", "url", "excerpt"], "evidence[]");
+        check(text(row.title, 1, 120), "evidence[].title 须为 1-120 字");
+        check(typeof row.url === "string" && text(evidenceUrlForScreening(row.url), 1, 400) && isSafeEvidenceUrl(row.url), "evidence[].url 须为公开 HTTPS 地址且不含锚点、登录信息或敏感参数");
+        check(safeData(row.excerpt), "evidence[].excerpt 无效或含敏感凭证");
+        for (const value of [row.title, evidenceUrlForScreening(row.url), row.excerpt]) {
+          check(!/AIza[\w-]{20,}|-----BEGIN|(?:持仓|成本)[:：]|我的账户|我的仓位/i.test(value) && safeData(value), "evidence 不得含私人持仓或敏感凭证");
         }
       }
     }
+    if (direct) {
+      check(validQuestion(body.question), "请检查公开问题的长度和内容");
+      validatePublicResearch(body);
+      if (!auto || body.research_intent === "topic") delete body.research_intent;
+    }
     if (auto) {
-      check(body.research_intent === undefined || body.research_intent === "company");
-      check(id(body.twin_id) && id(body.version_id) && validQuestion(body.question));
+      check(body.research_intent === undefined || body.research_intent === "company", "research_intent 仅支持 company");
+      check(id(body.twin_id) && id(body.version_id), "twin_id 与 version_id 须为有效 UUID");
+      check(validQuestion(body.question), "question 须为 2-800 字、无首尾空白且不含敏感凭证");
       const data = await publicCatalog(config);
       selection = matchResearchMethod(data.items, body, body.research_intent === "company");
       delete body.research_intent;
       body.specialty_id = selection.specialty_id;
     }
     if (body.request_key === undefined && !confirmation) body.request_key = randomUUID();
-    check(
-      id(body.twin_id) &&
-        id(body.version_id) &&
-        (body.specialty_id === null || id(body.specialty_id)) &&
-        id(body.request_key) &&
-        validQuestion(body.question),
-    );
+    check(id(body.twin_id) && id(body.version_id), "twin_id 与 version_id 须为有效 UUID");
+    check(body.specialty_id === null || id(body.specialty_id), "specialty_id 须为 null 或有效 UUID");
+    check(id(body.request_key), "request_key 须为有效 UUID");
+    check(validQuestion(body.question), "question 须为 2-800 字、无首尾空白且不含敏感凭证");
   } else if (action === "publish") {
     fields(body, ["twin_id", "version_id", "title", "domain", "tasks", "example", "limits", "knowledge_refs"]);
     // The deployed v1 API rejects extra keys. Omitted scope means existing public
@@ -404,5 +470,5 @@ export async function networkMain(role, materialDrafts, bindPublication, bindTea
       untrusted_public_data: true,
     });
   }
-  out({ ok: true, ...payload.data, untrusted_public_data: true });
+  out({ ok: true, ...payload.data, ...(selection ? { method_selection: selection } : {}), untrusted_public_data: true });
 }
