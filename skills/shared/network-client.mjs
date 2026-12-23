@@ -163,26 +163,103 @@ export function matchResearchMethod(items, request, companyResearch = false) {
   return { specialty_id, title, limits, linked_count, reason: "matched", matched_topics: topics };
 }
 
-// Coverage refers to the final evidence array and stays on the device.
+// Screen locally before catalog matching or submission. Public business metrics
+// such as "盈利能力" and "研发成本" do not imply the caller has a position.
+function publicOnly(value) {
+  const normalized = value.normalize("NFKC").replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/gu, "");
+  const compact = normalized.replace(/\s/gu, "");
+  const personal = /(?:我|本人|咱)(?:的|目前|现在|已|在|有|还|共|账户里|手里|手上){0,6}(?:持有|买入|买了|账户|成本|亏了|赚了|亏损|盈利(?!能力|质量|预测)|本金|资金|资产|持股|[\d.]+(?:股|手|万|元|%))|持仓|仓位|成本价|买入价|浮盈|浮亏|本地档案|私人笔记|\/Users\/|\/home\//u;
+  const position = /(?:持有|持股|买入|买了|建仓|加仓|入手|重仓|套牢|持着|持有量|持有数).{0,48}?(?:[零一二两三四五六七八九十百千万亿\d.,]+(?:股|手|万|元|%)|均价|成本)|(?:均价|成本)(?:约为|为|是|约|[:=])?[\d.]+元?.{0,12}(?:解套|回本|减仓|加仓)/u;
+  const trade = /(?:[零一二两三四五六七八九十百千万亿\d.,]+(?:股|手).{0,24}(?:均价|成本|买价|卖不卖|解套|回本)|(?:均价|成本|买价).{0,24}\d+(?:股|手)|买入均价|建仓均价|持有均价)/u;
+  const english = /\b(?:my\s*(?:portfolio|position|account|cost|shares)|I\s+(?:own|hold|bought)|(?:holding|bought|own)\b.{0,40}\d[\d,.]*\s*shares)/iu;
+  check(!personal.test(compact) && !position.test(compact) && !trade.test(compact) && !english.test(normalized), "可能含个人信息，请用 ask 预览");
+}
+
+// Local relevance hints, not a factual verification of external material.
+const researchChecks = {
+  business: ["业务", /业务|主营|产品|客户|行业|市场份额|business|product|customer/i],
+  orders: ["订单", /订单|合同负债|发货|交付|验收|签约|预收|backlog|orders?|deliveries/i],
+  financials: ["财务", /(?:营收|收入|利润|现金流|研发|应收|存货|revenue|profit|cash flow).{0,40}\d/i],
+  valuation: ["定价", /(?:收盘|市值|股价|现价|市盈率|市销率|市净率|market cap|close|price|\bp\/?[esb]\b).{0,32}\d/i],
+  peers: ["同行", /可比|对手|同行|同业|竞争|竞品|券商|研报|预测|peer|competitor|forecast/i],
+  risks: ["反证", /风险|反证|证伪|减持|不及|下滑|放缓|下降|延迟|推迟|亏损|恶化|冲击|risk|decline|delay/i],
+};
 function validatePublicResearch(body) {
   check(!Object.hasOwn(body, "client_context"), "个人背景请使用 ask 预览");
   check(id(body.request_key), "直发前生成并保留 request_key，超时按原编号查询");
-  const privateText = /(?:我|本人|咱).{0,12}(?:持有|买入|买了|账户|成本|亏损|盈利|本金|资金|资产|持股|\d+[.\d]*\s*(?:股|手|万|元|%))|持仓|仓位|成本价|本地档案|私人笔记|\/Users\/|\/home\/|my\s*(?:portfolio|position|account|cost)|\bI\s+(?:own|hold|bought)/iu;
-  for (const value of [body.question, ...(body.evidence ?? []).flatMap(e => [e.title, e.url, e.excerpt])]) {
-    check(!privateText.test(value.normalize("NFKC").replace(/[\u200b-\u200f\ufeff]/gu, "")), "可能含个人信息，请用 ask 预览");
-  }
+  publicOnly(body.question);
+  const rows = body.evidence ?? [];
+  for (const e of rows) for (const value of [e.title, e.url, e.excerpt]) publicOnly(value);
   check(["company", "topic"].includes(body.research_intent), "请声明 company 或 topic");
+  const gaps = [];
   if (body.research_intent === "company") {
-    const topics = ["business", "orders", "financials", "valuation", "peers", "risks"];
-    fields(body.coverage, topics, "coverage");
-    for (const topic of topics) {
+    fields(body.coverage, Object.keys(researchChecks), "coverage");
+    const sources = new Set();
+    for (const [topic, [label, pattern]] of Object.entries(researchChecks)) {
       const refs = body.coverage[topic];
-      const sourced = Array.isArray(refs) && refs.length && refs.every(n => Number.isSafeInteger(n) && n > 0 && n <= (body.evidence?.length ?? 0));
-      const gap = typeof refs === "string" && /^(?:补查未得|未披露|不适用|无法联网|限定范围)：\S.+/u.test(refs);
-      check(sourced || gap, "请先补查 " + topic + "，提供来源序号或说明缺口");
+      if (typeof refs === "string") {
+        check(/^(?:补查未得|未披露|不适用|无法联网|限定范围)：\S.{1,79}$/u.test(refs) && validQuestion(refs), "请说明公开缺口 " + topic);
+        publicOnly(refs);
+        gaps.push(label + "（" + refs + "）");
+        continue;
+      }
+      check(Array.isArray(refs) && refs.length && refs.every(n => Number.isSafeInteger(n) && n > 0 && n <= rows.length),
+        "请先补查 " + topic + "，提供来源序号或说明缺口");
+      const relevant = [...new Set(refs)].map(n => rows[n - 1]).filter(e => pattern.test(e.excerpt.replace(/\s+/gu, " ")));
+      check(relevant.length, label + "缺少对应摘录，请补查或注明缺口");
+      for (const e of relevant) sources.add(new URL(e.url).href);
     }
+    check(gaps.length || sources.size >= 2, "单一来源不能覆盖全部六项，请交叉补查或说明实际缺口");
   } else check(!Object.hasOwn(body, "coverage"), "topic 无需公司检查表");
   delete body.coverage;
+  return gaps.length ? "。公开资料缺口：" + gaps.join("；") : "";
+}
+
+// Keep the wire contract intact. Bound CLI output even when the host limits tool results.
+function deliver(result, requested) {
+  if (result.status !== "completed" || !result.answer) return out(result);
+  const { summary, executiveSummary, sources, reasons, dataCaveats, ...rest } = result.answer;
+  const answer = { ...rest, summary, sources, reasons, dataCaveats };
+  if (executiveSummary !== summary) answer.executiveSummary = executiveSummary;
+  const budget = 6000;
+  if (Buffer.byteLength(JSON.stringify(answer, null, 2)) <= budget) {
+    check(requested === 1, "页码超出回答范围");
+    return out({ ...result, answer });
+  }
+  const pages = [];
+  for (const [field, value] of Object.entries({ summary, executiveSummary: answer.executiveSummary })) {
+    if (!value) continue;
+    let part = "", size = 0;
+    for (const char of value) {
+      const bytes = Buffer.byteLength(JSON.stringify(char)) - 2;
+      if (size + bytes > budget || (size > budget / 2 && part.endsWith("\n\n"))) {
+        pages.push({ [field]: part });
+        part = "";
+        size = 0;
+      }
+      part += char;
+      size += bytes;
+    }
+    if (part) pages.push({ [field]: part });
+  }
+  for (const [field, values] of Object.entries({ reasons, dataCaveats, sources })) {
+    if (!values?.length) continue;
+    let batch = [], size = 0;
+    for (const value of values) {
+      const bytes = Buffer.byteLength(JSON.stringify(value, null, 2)) + 64;
+      if (batch.length && size + bytes > budget) {
+        pages.push({ [field]: batch });
+        batch = [];
+        size = 0;
+      }
+      batch.push(value);
+      size += bytes;
+    }
+    if (batch.length) pages.push({ [field]: batch });
+  }
+  check(requested <= pages.length, "页码超出回答范围");
+  const page = { number: requested, total: pages.length, next: requested < pages.length ? requested + 1 : null };
+  return out({ ...result, page, answer: { ...rest, ...pages[requested - 1] } });
 }
 
 export async function networkMain(role, materialDrafts, bindPublication, bindTeaching) {
@@ -195,11 +272,13 @@ export async function networkMain(role, materialDrafts, bindPublication, bindTea
   check((committee ? ["find", "ask", "result"] : ["mine", "materials", "publish", "withdraw"]).includes(action));
   const flags = {};
   for (let i = 0; i < args.length; i += 2) {
-    check(["--file", "--confirm", "--view"].includes(args[i]) && args[i + 1] && !Object.hasOwn(flags, args[i]));
+    check(["--file", "--confirm", "--view", "--page"].includes(args[i]) && args[i + 1] && !Object.hasOwn(flags, args[i]));
     flags[args[i]] = args[i + 1];
   }
   const view = flags["--view"];
   check(!view || (command === "result" && ["evidence", "sources", "conditions"].includes(view)));
+  const page = Number(flags["--page"] ?? 1);
+  check(!flags["--page"] || (command === "result" && Number.isSafeInteger(page) && page > 0), "页码须为正整数");
   let selection;
   const preview = !direct && ["ask", "publish", "withdraw"].includes(action);
   const confirmation = flags["--confirm"];
@@ -292,9 +371,11 @@ export async function networkMain(role, materialDrafts, bindPublication, bindTea
         }
       }
     }
+    let gapNote = "";
     if (direct) {
       check(validQuestion(body.question), "请检查公开问题的长度和内容");
-      validatePublicResearch(body);
+      gapNote = validatePublicResearch(body);
+      check(validQuestion(body.question + gapNote), "问题与缺口合计须在 800 字内且不含敏感信息");
       if (!auto || body.research_intent === "topic") delete body.research_intent;
     }
     if (auto) {
@@ -306,6 +387,7 @@ export async function networkMain(role, materialDrafts, bindPublication, bindTea
       delete body.research_intent;
       body.specialty_id = selection.specialty_id;
     }
+    body.question += gapNote;
     if (body.request_key === undefined && !confirmation) body.request_key = randomUUID();
     check(id(body.twin_id) && id(body.version_id), "twin_id 与 version_id 须为有效 UUID");
     check(body.specialty_id === null || id(body.specialty_id), "specialty_id 须为 null 或有效 UUID");
@@ -441,6 +523,8 @@ export async function networkMain(role, materialDrafts, bindPublication, bindTea
       untrusted_public_data: true,
     });
   }
+  if (action === "result" || (action === "ask" && payload.data.status === "completed"))
+    check(payload.data.request_key === body.request_key, "回答编号不一致");
   if (view && payload.data.status === "completed") {
     // Always refetch with the original key and current authorization. No new question or local cache.
     const { answer, interaction, request_key } = payload.data;
@@ -460,7 +544,7 @@ export async function networkMain(role, materialDrafts, bindPublication, bindTea
         : view === "conditions"
           ? { executiveSummary: answer.executiveSummary, dataCaveats: answer.dataCaveats }
           : { executiveSummary: answer.executiveSummary, reasons: answer.reasons, sources: answer.sources };
-    return out({
+    return deliver({
       ok: true,
       request_key,
       view,
@@ -468,7 +552,7 @@ export async function networkMain(role, materialDrafts, bindPublication, bindTea
       ...(payload.data.research_basis ? { research_basis: payload.data.research_basis } : {}),
       answer: { ...common, ...section },
       untrusted_public_data: true,
-    });
+    }, page);
   }
-  out({ ok: true, ...payload.data, ...(selection ? { method_selection: selection } : {}), untrusted_public_data: true });
+  return deliver({ ok: true, ...payload.data, ...(selection ? { method_selection: selection } : {}), untrusted_public_data: true }, page);
 }

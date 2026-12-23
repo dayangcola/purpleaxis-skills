@@ -1,6 +1,6 @@
 # PurpleAxis Skills · 紫色轴线
 
-**2.0.0-alpha.13 公开测试版** · [更新记录](CHANGELOG.md)
+**2.0.0-alpha.14 公开测试版** · [更新记录](CHANGELOG.md)
 
 同时安装 Twin Plan 和 Committee 后，可以说「结合我之前的研究和复盘，帮我问问这家公司有哪些风险」。只带你授权的背景，发送前可以逐项删改。
 
