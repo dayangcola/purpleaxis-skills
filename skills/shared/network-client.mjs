@@ -184,8 +184,53 @@ const researchChecks = {
   peers: ["同行", /可比|对手|同行|同业|竞争|竞品|券商|研报|预测|peer|competitor|forecast/i],
   risks: ["反证", /风险|反证|证伪|减持|不及|下滑|放缓|下降|延迟|推迟|亏损|恶化|冲击|risk|decline|delay/i],
 };
+// The host attests to the user's current instruction. Never persist a grant or
+// accept arbitrary private text. Only the selected position facts reach the API.
+function authorizedPositions(body) {
+  const { position_grant: grant, holdings } = body;
+  fields(grant, ["source", "twin_id", "version_id", "request_key", "scope", "include_cost"]);
+  check(grant.source === "explicit_user_upload" && id(body.request_key) &&
+    grant.request_key === body.request_key && grant.twin_id === body.twin_id &&
+    grant.version_id === body.version_id, "持仓授权与本次咨询不匹配");
+  check(grant.include_cost === undefined || typeof grant.include_cost === "boolean");
+  check(Array.isArray(holdings) && holdings.length > 0, "请提供本次获准发送的持仓");
+  const scope = grant.scope;
+  check(scope === "all" || (Array.isArray(scope) && scope.length > 0 &&
+    scope.every(symbol => typeof symbol === "string")), "需要明确授权的标的范围");
+  const lines = holdings.map(row => {
+    fields(row, ["symbol", "as_of", "quantity", "unit", "weight_pct", "direction", "cost", "currency"], "持仓");
+    check(text(row.symbol, 1, 48) && /^[\p{L}\d._:/ -]+$/u.test(row.symbol) &&
+      row.symbol === row.symbol.trim() && (scope === "all" || scope.includes(row.symbol)), "标的超出授权范围");
+    check(typeof row.as_of === "string" && /^\d{4}-\d{2}-\d{2}$/.test(row.as_of) &&
+      Number.isFinite(Date.parse(row.as_of)) && new Date(row.as_of).toISOString().startsWith(row.as_of), "需要持仓快照日期");
+    const parts = [row.symbol, row.as_of];
+    if (row.direction !== undefined) {
+      check(["long", "short"].includes(row.direction));
+      parts.push(row.direction === "long" ? "多头" : "空头");
+    }
+    if (row.quantity !== undefined) {
+      check(Number.isFinite(row.quantity) && row.quantity >= 0 && typeof row.unit === "string" &&
+        /^(?:股|份|手|张|枚|单位|[A-Z]{2,10})$/u.test(row.unit));
+      parts.push("数量 " + row.quantity + row.unit);
+    } else check(row.unit === undefined);
+    if (row.weight_pct !== undefined) {
+      check(Number.isFinite(row.weight_pct));
+      parts.push("组合占比 " + row.weight_pct + "%");
+    }
+    if (row.cost !== undefined) {
+      check(grant.include_cost === true && Number.isFinite(row.cost) && row.cost >= 0 &&
+        typeof row.currency === "string" && /^[A-Z]{3,8}$/.test(row.currency), "单位成本须单独获准且注明币种");
+      parts.push("单位成本 " + row.cost + " " + row.currency);
+    } else check(row.currency === undefined);
+    check(parts.length > 2, "缺少持仓数据");
+    return parts.join("，");
+  });
+  delete body.position_grant;
+  delete body.holdings;
+  return { confirmed: true, positions: lines.join("\n") };
+}
+
 function validatePublicResearch(body) {
-  check(!Object.hasOwn(body, "client_context"), "个人背景请使用 ask 预览");
   check(id(body.request_key), "直发前生成并保留 request_key，超时按原编号查询");
   publicOnly(body.question);
   const rows = body.evidence ?? [];
@@ -266,7 +311,8 @@ export async function networkMain(role, materialDrafts, bindPublication, bindTea
   const [command, ...args] = process.argv.slice(2);
   const teaching = command === "teach";
   const sharing = command === "share" || teaching;
-  const direct = command === "ask-public";
+  const position = command === "ask-position";
+  const direct = position || command === "ask-public";
   const action = sharing ? "publish" : direct ? "ask" : command;
   const committee = role === "committee";
   check((committee ? ["find", "ask", "result"] : ["mine", "materials", "publish", "withdraw"]).includes(action));
@@ -284,6 +330,7 @@ export async function networkMain(role, materialDrafts, bindPublication, bindTea
   const confirmation = flags["--confirm"];
   check(!confirmation || preview);
   const isRead = action === "mine" || action === "materials";
+  check(!position || !flags["--file"], "持仓仅通过标准输入传入");
   const input = isRead ? {} : await readStdinOrFile(flags["--file"], action === "ask" ? RESEARCH_INPUT_BYTES + 64 * 1024 : undefined);
   if (sharing) fields(input, [teaching ? "sources" : "note", "public"]);
   let body = sharing ? input.public : input;
@@ -345,9 +392,10 @@ export async function networkMain(role, materialDrafts, bindPublication, bindTea
       "question",
       "request_key",
       "evidence",
-      "client_context",
+      ...(position ? ["position_grant", "holdings"] : direct ? [] : ["client_context"]),
       ...(direct ? ["research_intent", "coverage"] : auto ? ["research_intent"] : []),
     ]);
+    if (position) body.client_context = authorizedPositions(body);
     check(Buffer.byteLength(JSON.stringify([body.evidence ?? [], body.client_context])) <= RESEARCH_INPUT_BYTES, "evidence 与 client_context 总大小超过 300000 字节");
     const safeData = (value) =>
       typeof value === "string" &&

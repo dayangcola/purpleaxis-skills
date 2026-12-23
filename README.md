@@ -1,6 +1,6 @@
 # PurpleAxis Skills · 紫色轴线
 
-**2.0.0-alpha.14 公开测试版** · [更新记录](CHANGELOG.md)
+**2.0.0-alpha.15 公开测试版** · [更新记录](CHANGELOG.md)
 
 同时安装 Twin Plan 和 Committee 后，可以说「结合我之前的研究和复盘，帮我问问这家公司有哪些风险」。只带你授权的背景，发送前可以逐项删改。
 
@@ -30,7 +30,7 @@
 
 ## 按授权方法分析新问题
 
-点名分身时，Committee 会为公司或行业问题匹配专长。授权方法全文由平台发送给 Gemini，提问者只收到分析。公开资料自动提交，个人背景经本人确认后才会用于推理。平台保留问题、回答及来源信息。
+点名分身时，Committee 会为公司或行业问题匹配专长。授权方法全文由平台发送给 Gemini，提问者只收到分析。公开资料自动提交，明确要求把指定持仓发给分身后不再二次确认。仅提及持仓或授权本地读取时不自动发送，成本须明确获准。其他个人背景仍需预览确认。平台保留问题、回答及来源信息。
 
 创作者可以说「把我判断订单质量的方法整理成公开稿，先让我看一遍」。Twin Plan 会预览适用条件、取证步骤、判断、例外和改判条件。默认不附加知识，只有确认后才提交。已有私人记录不会随升级自动公开。
 
@@ -110,7 +110,7 @@ cp -R purpleaxis-skills/skills/purpleaxis-* ~/.codex/skills/
 | [`purpleaxis-decision-passport`](skills/purpleaxis-decision-passport/SKILL.md) | “帮我做个决策盲区体检” | 90 秒测出决策风格与认知盲区，生成 `CLAUDE.md` 个人规则与分身草稿 | 经你同意后生成在线《决策护照卡》与人群分布对比 |
 | [`purpleaxis-trade-check`](skills/purpleaxis-trade-check/SKILL.md) | “我想半仓抄底某标的，帮我体检” | 本地脚本对照 12 种常见致命交易病症 + 一正一反历史镜像 | — |
 | [`purpleaxis-market-radar`](skills/purpleaxis-market-radar/SKILL.md) | “查这只票的一手异动源头 / 推荐免费工具” | 五大市场官方公告/IR/链上信源路由 + Agent 友好免费工具清单 | 联网检索使用你的 AI 自带的搜索能力 |
-| [`purpleaxis-committee`](skills/purpleaxis-committee/SKILL.md) | “这件事适合问谁”或“找个反方看我的判断” | 本地推演、公开专长快照匹配、仓位问题预览和风险提示 | 匿名浏览旧版画像目录。明确拉卡后才使用额度。经确认向公开分身提问，使用现有 AI 额度 |
+| [`purpleaxis-committee`](skills/purpleaxis-committee/SKILL.md) | “这件事适合问谁”或“找个反方看我的判断” | 本地推演、公开专长快照匹配、仓位问题预览和风险提示 | 匿名浏览旧版画像目录。明确拉卡后才使用额度。按本次授权范围向公开分身提问，使用现有 AI 额度 |
 | [`purpleaxis-twin-plan`](skills/purpleaxis-twin-plan/SKILL.md) | “存为持仓计划 / 同步手机阿喜 / 发布我的分身” | 读写本地计划与纪律（文件夹可放进你自己的 iCloud / Google Drive） | 经你同意后与手机 PWA **阿喜** 同步计划与记忆，手机提醒须另行设置；发布脱敏公开分身 |
 
 > 大师席位是基于公开著作与访谈的**风格模拟**，不代表本人观点，与本人无任何关联；链上席位是对一组公开地址的**群体统计画像**。
@@ -137,7 +137,7 @@ cp -R purpleaxis-skills/skills/purpleaxis-* ~/.codex/skills/
 
 > 帮我找一个擅长组合风控的分身。我持有甲公司 1200 股，成本每股 42 元，占组合 35%。请问它，我应该先核查哪些集中风险？先给我看预览。
 
-助手会展示分身、专长、版本、完整问题和风险提示。你可以保留具体数字，也可以说“只保留仓位比例，再给我看一遍”。确认后才会按预览原文发送。回答由 AI 分身生成，不代表本人答复。
+此例明确要求预览，助手会展示分身、专长、版本、完整问题和风险提示。你可以保留具体数字，也可以说“只保留仓位比例，再给我看一遍”。确认后才会按预览原文发送。回答由 AI 分身生成，不代表本人答复。
 
 升级后如需问答或发布，请在 Twin Plan 重新绑定，在连接页主动勾选免费网络授权。旧令牌不能直接提问。见 [查找和提问](skills/purpleaxis-committee/references/network.md) 与 [发布和查看咨询](skills/purpleaxis-twin-plan/references/network.md)。
 
