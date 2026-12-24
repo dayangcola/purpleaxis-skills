@@ -53,8 +53,11 @@ const FORBIDDEN = {
   "workspace-write.mjs": ["purpleaxis-market-radar", "purpleaxis-committee"],
   "atomic-file.mjs": ["purpleaxis-market-radar"],
   "agent-client.mjs": STATUS_SKILLS.filter((name) => !PA_CLI_SKILLS.includes(name)),
+  "network.mjs": STATUS_SKILLS.filter((name) => !PA_CLI_SKILLS.includes(name)),
+  "network-client.mjs": STATUS_SKILLS.filter((name) => !PA_CLI_SKILLS.includes(name)),
   "directory.mjs": STATUS_SKILLS.filter((name) => name !== "purpleaxis-committee"),
   "directory-client.mjs": STATUS_SKILLS.filter((name) => name !== "purpleaxis-committee"),
+  "community.mjs": STATUS_SKILLS.filter((name) => name !== "purpleaxis-start"),
 };
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -104,6 +107,7 @@ syncFile("creator-contract.mjs", ["purpleaxis-twin-plan"], 0o644);
 syncFile("creator-preview.mjs", ["purpleaxis-twin-plan"], 0o755);
 syncFile("directory-client.mjs", ["purpleaxis-committee"], 0o644);
 syncFile("directory.mjs", ["purpleaxis-committee"], 0o755);
+syncFile("community.mjs", ["purpleaxis-start"], 0o755);
 syncFile("atomic-file.mjs", [...LOCAL_STORE_SKILLS, ...PA_CLI_SKILLS], 0o644);
 syncFile("agent-client.mjs", PA_CLI_SKILLS, 0o644);
 syncFile("network-client.mjs", PA_CLI_SKILLS, 0o644);
