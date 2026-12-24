@@ -4,6 +4,7 @@
  * - Never reads credentials.json or private journal records.
  * - Hardcoded allowlist: only /api/public/agent-mode/community/{pulse,checkin}.
  */
+import { fileURLToPath } from "node:url";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -148,7 +149,7 @@ export async function runCommunityCommand(args, { fetchImpl = globalThis.fetch, 
   if (action === "pulse") {
     let topic = topicFlag || "quant";
     if (!topicFlag) {
-      const input = inputOverride !== undefined ? inputOverride : fileFlag || !process.stdin.isTTY ? readStdinOrFile(fileFlag) : null;
+      const input = inputOverride !== undefined ? inputOverride : fileFlag || !process.stdin.isTTY ? await readStdinOrFile(fileFlag) : null;
       if (input && typeof input.topic === "string") topic = input.topic;
     }
     const validTopic = validateTopic(topic);
@@ -159,7 +160,7 @@ export async function runCommunityCommand(args, { fetchImpl = globalThis.fetch, 
   }
 
   if (action === "checkin") {
-    const input = inputOverride !== undefined ? inputOverride : readStdinOrFile(fileFlag);
+    const input = inputOverride !== undefined ? inputOverride : await readStdinOrFile(fileFlag);
     if (!input || typeof input !== "object" || Array.isArray(input)) {
       throw new CliError("INVALID_INPUT", "请通过标准输入或 --file 提供 JSON 对象。");
     }
@@ -188,7 +189,8 @@ export async function runCommunityCommand(args, { fetchImpl = globalThis.fetch, 
   throw new CliError("INVALID_USAGE", "用法：node community.mjs <pulse|checkin> [--topic quant] [--file input.json]");
 }
 
-const isEntrypoint = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname);
+const isEntrypoint = process.argv[1] && fs.existsSync(process.argv[1]) &&
+  fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
 
 if (isEntrypoint) {
   runCommunityCommand(process.argv.slice(2))

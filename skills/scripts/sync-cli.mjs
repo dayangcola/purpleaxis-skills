@@ -30,6 +30,7 @@ const WORKSPACE_LIB_SKILLS = STATUS_SKILLS;
 const JOURNAL_WRITERS = ["purpleaxis-start", "purpleaxis-twin-plan"];
 const READERS = STATUS_SKILLS.filter((name) => !JOURNAL_WRITERS.includes(name));
 const FORBIDDEN = {
+  "people.mjs": STATUS_SKILLS.filter((name) => !PA_CLI_SKILLS.includes(name)),
   "specialty-schema.mjs": STATUS_SKILLS.filter((name) => !PA_CLI_SKILLS.includes(name)),
   "learning-store.mjs": STATUS_SKILLS.filter((name) => name !== "purpleaxis-twin-plan"),
   "learning-snapshot.mjs": STATUS_SKILLS.filter((name) => name !== "purpleaxis-twin-plan"),
@@ -84,6 +85,8 @@ function syncFile(sourceName, targetSkills, mode, folder = "scripts", destName =
   }
 }
 
+syncFile("people.mjs", PA_CLI_SKILLS, 0o755);
+syncFile("people.md", PA_CLI_SKILLS, 0o644, "references");
 syncFile("progress.md", JOURNAL_WRITERS, 0o644, "references");
 for (const name of JOURNAL_WRITERS) {
   const entry = path.join(skillsRoot, name, "scripts", "journal.mjs");
