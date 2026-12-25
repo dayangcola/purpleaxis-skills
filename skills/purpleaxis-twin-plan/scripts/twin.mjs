@@ -118,14 +118,18 @@ async function connect(cfg, client) {
   }
   const managed = data.learning_keys ?? [];
   check(Array.isArray(managed) && managed.length <= 4 && managed.every(fingerprint));
-  writeJsonAtomic(credentialsPath(), {
-    access_token: data.access_token,
-    profile_id: data.profile_id,
-    scopes: data.scopes,
-    connected_at: new Date().toISOString(),
-    learning_keys: managed,
-    learning_origin: cfg.api_origin,
-  });
+  writeJsonAtomic(
+    credentialsPath(),
+    {
+      access_token: data.access_token,
+      profile_id: data.profile_id,
+      scopes: data.scopes,
+      connected_at: new Date().toISOString(),
+      learning_keys: managed,
+      learning_origin: cfg.api_origin,
+    },
+    0o600,
+  );
   fs.unlinkSync(pendingFile);
   return data.access_token;
 }

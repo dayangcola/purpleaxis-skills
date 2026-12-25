@@ -212,3 +212,7 @@ EOF
 - `ai_collaboration_preferences.evidence_density`: `"standard"` | `"high"`
 - `ai_collaboration_preferences.caveat_style`: `"full"` | `"compact"`
 - `ai_collaboration_preferences.challenge_level`: `"direct_pushback"` | `"balanced"` | `"socratic"`
+
+## 完成后轻衔接（1 句，不拦路）
+
+交付完个人决策画像与协作规则后，可在结尾顺带 1 句人话带出下一步实践（用户只看测评则止步）：“接下来你可以直接发一笔纠结的买卖做买前风控体检、体验 10 分钟量化回测，或找公开分身挑刺你的某个投资判断。”

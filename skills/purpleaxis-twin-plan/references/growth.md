@@ -17,7 +17,7 @@
 {"op":"append_evidence","target":{"record_id":"研究编号","revision":1},"practice":{"source":{"record_id":"练习编号","revision":1},"role":"self"},"source_kind":"user_excerpt","verification":"not_independently_verified","summary":"本人先固定周期和成本，再换样本检验。","effect":"supports","open_items":[]}
 ```
 
-source 可指向 lesson、experiment 或 run。run 还需把所属 experiment 当前版本放入 expected。self 是本人明确的判断或操作自述，peer 是同伴转述，均用 user_excerpt；host 仅用于助手执行记录，用 other。run 按 user_report 或 host_receipt 分别绑定 self 或 host。同一来源同一角色合成一段。旧来源变化后先核对，明确更正才用 corrects 引用旧证据并列入 expected。不得伪造第三方验证。来源缺失或冲突时不覆盖。
+source 可指向 lesson、experiment 或 run。run 还需把所属 experiment 当前版本放入 expected。self 是本人明确的判断或操作自述，peer 是同伴转述，均用 user_excerpt；host 仅用于助手执行记录，用 other。run 按 user_report 或 host_receipt 分别绑定 self 或 host。同一来源同一角色合成一段。若练习仍在推进中，可先更新 lesson，到阶段检查点再一次性绑定研究；若改写了已被研究引用的 lesson，应核对变化并在同轮用 corrects 将受影响的旧证据指向新版本（同时把旧证据列入 expected），避免产生过期引用拖慢后续归纳。不得伪造第三方验证。来源缺失或冲突时不覆盖。
 
 ## 从私人方法到公开建议
 

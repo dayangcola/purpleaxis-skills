@@ -335,23 +335,26 @@ export async function networkMain(role, materialDrafts, bindPublication, bindTea
   if (sharing) fields(input, [teaching ? "sources" : "note", "public"]);
   let body = sharing ? input.public : input;
   const method = action === "publish" && body?.method;
-  if (teaching) check(method && typeof bindTeaching === "function" && input.sources);
+  let derivedTags;
+  if (teaching) check(method && typeof bindTeaching === "function" && input.sources, "teach 须提供 sources 与 method");
   if (method) {
-    fields(body, ["twin_id", "version_id", "title", "domain", "tasks", "limits", "knowledge_refs", "method"]);
+    fields(body, ["twin_id", "version_id", "title", "domain", "tasks", "limits", "knowledge_refs", "method"], "public");
     const labels = { scope: "适用", evidence: "取证", judgment: "判断", exception: "例外", revision: "改判" };
-    fields(method, Object.keys(labels));
+    fields(method, Object.keys(labels), "method");
     const parts = Object.entries(labels).map(([key, label]) => {
       const value = method[key];
-      check(text(value, 2, 145) && !/[｜|]/u.test(value));
+      check(text(value, 2, 145) && !/[｜|]/u.test(value), `method.${key} 须为 2-145 字且不含竖线或敏感标识`);
       return label + "：" + value;
     });
+    derivedTags = deriveMethodTags(method.scope);
     const { method: _, ...draft } = body;
     body = { ...draft, example: "研究方法 v1｜" + parts.join("｜"), knowledge_refs: draft.knowledge_refs ?? [] };
     const visible = JSON.stringify(body).normalize("NFKC");
     check(
-      !/密码|私钥|助记词|验证码|访问令牌|我的持仓|我的成本|我持有|\d+(?:\.\d+)?\s*(?:股|元|万元|%|手)|https?:|(?:research|method|rule|review|evidence)_|bearer\s|sk-[\w-]{12,}|pa_at_|@|0x[0-9a-f]{40}/iu.test(
+      !/密码|私钥|助记词|验证码|访问令牌|我的持仓|我的成本|我持有|\d+(?:\.\d+)?\s*(?:股|元|万元|手)|https?:|(?:research|method|rule|review|evidence)_|bearer\s|sk-[\w-]{12,}|pa_at_|@|0x[0-9a-f]{40}/iu.test(
         visible,
       ),
+      "method 或公开字段含敏感凭证、网址或私人持仓数字",
     );
   }
   const cfg = readJsonSafe(configPath(), null);
@@ -491,6 +494,7 @@ export async function networkMain(role, materialDrafts, bindPublication, bindTea
       .digest("hex");
     if (!confirmation)
       return out({
+        ok: true,
         action: command,
         request: input,
         ...(teaching
@@ -508,6 +512,13 @@ export async function networkMain(role, materialDrafts, bindPublication, bindTea
         ...(method
           ? {
               public_method: true,
+              method_tags: derivedTags,
+              ...(derivedTags.length === 0
+                ? {
+                    method_tags_warning:
+                      "当前「适用」字段未命中自动匹配类别（公司/行业/政策），发布后仅支持手动指定专长，不会自动匹配。",
+                  }
+                : {}),
               notice:
                 "标题、任务和边界会公开，授权方法全文会由后端传给 Gemini 进行推演，客户端只接收结果。请勿填写私人信息。",
             }
@@ -520,6 +531,11 @@ export async function networkMain(role, materialDrafts, bindPublication, bindTea
         price: 0,
         sent: false,
         requires_login: !token,
+        ...(!token
+          ? {
+              login_hint: "当前未登录；请先通过 Twin Plan 完成账号绑定并勾选免费分身网络，再重新预览确认。",
+            }
+          : {}),
       });
     if (confirmation !== fingerprint)
       throw new CliError("PREVIEW_CHANGED", "身份、内容或目标与预览不一致，请重新预览并确认。");

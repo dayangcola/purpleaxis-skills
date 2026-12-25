@@ -204,7 +204,8 @@ export async function commandTwins(flags) {
         ok: false,
         error: payload.error,
         next_action: "ask_user_before_login",
-        instruction: "请先征得用户同意；仅在用户明确表示要绑定账号后，再运行 login --start 生成网页授权链接。",
+        instruction:
+          "匿名拉卡额度已用完。可在本地继续推演，或先征得用户同意后通过 Twin Plan 运行 login --start 绑定账号（Committee 不直接执行登录）。",
       });
       process.exit(2);
     }

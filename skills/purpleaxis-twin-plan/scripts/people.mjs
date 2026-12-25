@@ -10,6 +10,7 @@ import { writeJsonAtomic } from "./atomic-file.mjs";
 
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/;
+const sha256Hex = /^[0-9a-f]{64}$/;
 const modes = ["peer", "ask", "paid", "partner"];
 const stages = ["", "beginner", "intermediate", "advanced"];
 const check = (ok, why = "请核对操作名称、参数和输入字段。") => {
@@ -72,9 +73,100 @@ function prepare(command, input) {
       },
     ];
   }
-  if (command === "mine" || command === "list") {
-    fields(input, command === "mine" ? [] : ["cursor"]);
-    return ["GET", command === "mine" ? "mine" : "requests?cursor=" + (input.cursor ?? 0)];
+  if (command === "mine" || command === "list" || command === "cases" || command === "needs") {
+    fields(input, command === "list" ? ["cursor"] : []);
+    return [
+      "GET",
+      command === "mine"
+        ? "mine"
+        : command === "cases"
+          ? "cases"
+          : command === "needs"
+            ? "needs/mine"
+            : "requests?cursor=" + (input.cursor ?? 0),
+    ];
+  }
+  if (command === "opportunities") {
+    fields(input, ["topic", "mode", "tags", "cursor"]);
+    check(!input.mode || modes.includes(input.mode));
+    return [
+      "POST",
+      "opportunities/search",
+      {
+        topic: input.topic ? topic(input.topic) : "",
+        mode: input.mode ?? "",
+        tags: tags(input.tags),
+        cursor: input.cursor ?? 0,
+      },
+    ];
+  }
+  if (command === "case-save") {
+    fields(input, [
+      "id",
+      "card_id",
+      "title",
+      "problem_solved",
+      "approach_summary",
+      "limits",
+      "tags",
+      "twin_id",
+      "source_note_hash",
+      "enabled",
+      "version",
+    ]);
+    check(typeof input.card_id === "string" && uuid.test(input.card_id));
+    check(
+      Number.isSafeInteger(input.version) &&
+        input.version >= 0 &&
+        typeof input.enabled === "boolean" &&
+        (!input.id || (typeof input.id === "string" && uuid.test(input.id))) &&
+        (!input.twin_id || (typeof input.twin_id === "string" && uuid.test(input.twin_id))) &&
+        (!input.source_note_hash || (typeof input.source_note_hash === "string" && sha256Hex.test(input.source_note_hash))),
+    );
+    return [
+      "PUT",
+      "cases",
+      {
+        ...(input.id ? { id: input.id } : {}),
+        card_id: input.card_id,
+        title: text(input.title, 2, 40),
+        problem_solved: text(input.problem_solved, 4, 180),
+        approach_summary: text(input.approach_summary, 4, 240),
+        limits: text(input.limits, 2, 120),
+        tags: tags(input.tags),
+        twin_id: input.twin_id ?? "",
+        source_note_hash: input.source_note_hash ?? "",
+        enabled: input.enabled,
+        version: input.version,
+      },
+    ];
+  }
+  if (command === "need-save") {
+    fields(input, ["id", "topic", "mode", "alias", "problem_summary", "expected_help", "what_i_offer", "tags", "status", "version"]);
+    const status = input.status ?? "open";
+    check(
+      modes.includes(input.mode) &&
+        ["open", "paused"].includes(status) &&
+        Number.isSafeInteger(input.version) &&
+        input.version >= 0 &&
+        (!input.id || (typeof input.id === "string" && uuid.test(input.id))),
+    );
+    return [
+      "PUT",
+      "needs",
+      {
+        ...(input.id ? { id: input.id } : {}),
+        topic: topic(input.topic),
+        mode: input.mode,
+        alias: text(input.alias, 1, 30),
+        problem_summary: text(input.problem_summary, 5, 360),
+        expected_help: text(input.expected_help, 2, 180),
+        what_i_offer: input.what_i_offer ? text(input.what_i_offer, 2, 160) : "",
+        tags: tags(input.tags),
+        status,
+        version: input.version,
+      },
+    ];
   }
   if (command === "card") {
     fields(input, ["topic", "example", "modes", "stage", "tags", "task", "limits", "version", "alias", "enabled"]);
@@ -103,10 +195,33 @@ function prepare(command, input) {
     ];
   }
   check(typeof input.id === "string" && uuid.test(input.id));
-  if (command === "remove") {
+  if (command === "remove" || command === "case-remove" || command === "need-close") {
     fields(input, ["id", "version"]);
     check(Number.isSafeInteger(input.version) && input.version > 0);
-    return ["DELETE", "mine", { id: input.id, version: input.version }];
+    if (command === "remove") return ["DELETE", "mine", { id: input.id, version: input.version }];
+    if (command === "case-remove") return ["DELETE", "cases", { id: input.id, version: input.version }];
+    return ["POST", "needs/" + input.id + "/close", { version: input.version }];
+  }
+  if (command === "respond") {
+    fields(input, ["key", "id", "card_id", "version", "summary"]);
+    check(
+      typeof input.card_id === "string" &&
+        uuid.test(input.card_id) &&
+        Number.isSafeInteger(input.version) &&
+        input.version > 0,
+    );
+    const key = input.key ?? randomUUID();
+    check(typeof key === "string" && uuid.test(key));
+    return [
+      "POST",
+      "opportunities/" + input.id + "/respond",
+      {
+        key,
+        card_id: input.card_id,
+        version: input.version,
+        summary: text(input.summary, 5, 360),
+      },
+    ];
   }
   if (command === "send") {
     fields(input, ["key", "id", "version", "mode", "alias", "summary"]);
@@ -128,14 +243,32 @@ function prepare(command, input) {
   }
   fields(input, command.startsWith("report") ? ["id", "reason"] : ["id"]);
   if (command === "revoke") return ["DELETE", "requests/" + input.id + "/contact"];
-  check(["accept", "decline", "cancel", "end", "block", "report", "report-card", "block-card"].includes(command));
+  check(
+    [
+      "accept",
+      "decline",
+      "cancel",
+      "end",
+      "block",
+      "report",
+      "report-card",
+      "block-card",
+      "report-need",
+      "block-need",
+    ].includes(command),
+  );
   const action = command.split("-")[0];
   const body = { action };
   if (action === "report") {
     check(["spam", "privacy", "impersonation", "harassment", "other"].includes(input.reason));
     body.reason = input.reason;
   }
-  return ["POST", (command.endsWith("-card") ? "candidates/" : "requests/") + input.id + "/actions", body];
+  const section = command.endsWith("-card")
+    ? "candidates/"
+    : command.endsWith("-need")
+      ? "opportunities/"
+      : "requests/";
+  return ["POST", section + input.id + "/actions", body];
 }
 
 const root = "/api/agent-mode/introductions/";
@@ -283,7 +416,7 @@ export async function people(argv, request = online) {
   }
   check(!options["--cursor"] || command === "list");
   const input =
-    command === "mine"
+    command === "mine" || command === "cases" || command === "needs"
       ? {}
       : command === "list" && !options["--file"]
         ? { cursor: Number(options["--cursor"] ?? 0) }
@@ -296,20 +429,22 @@ export async function people(argv, request = online) {
   );
   const [method, path, body] = prepare(command, input);
   const confirm = options["--confirm"];
-  if (method !== "GET" && command !== "find") {
+  if (method !== "GET" && command !== "find" && command !== "opportunities") {
     const fingerprint = digest(JSON.stringify([token, method, path, body]));
     if (!confirm)
       return {
         status: "preview",
         action: command,
-        input: command === "send" ? body : input,
+        input: command === "send" ? body : command === "respond" ? { id: input.id, ...body } : input,
         confirm: fingerprint,
         warning:
           command === "remove"
-            ? "删除这张名片并取消待处理的申请。已接受的联系需要单独结束。"
+            ? "删除这张名片（及其挂载作品）并取消待处理的申请。已接受的联系需要单独结束。"
             : command === "card"
               ? "保存将取消此名片待处理的申请。"
-              : "本人确认后才执行，不交换邮箱。",
+              : command === "need-close"
+                ? "关闭需求单并取消尚未处理的响应。"
+                : "本人确认后才执行，不交换邮箱。",
       };
     check(confirm === fingerprint, "账号或操作内容有变化，请重新预览。");
   } else check(!confirm);
@@ -332,7 +467,10 @@ export async function people(argv, request = online) {
     untrusted_public_data: true,
     data: result,
     ...(command === "find" && result.items.length === 0
-      ? { next: "暂无新匹配，已有申请或联系可用 list 查看。" }
+      ? { next: "暂无新匹配，可用 list 查看已有联系，或经本人确认发布一条 14 天公开需求单（need-save）。" }
+      : {}),
+    ...(command === "opportunities" && result.items.length === 0
+      ? { next: "暂无匹配的新需求。请确认对应方向的名片已开启（mine），或调整筛选条件。" }
       : {}),
     ...(command === "end" ? { next: "如果已交流，问一句对方哪点值得验证。只在本人要求后保存复盘。" } : {}),
     ...(result.more ? { next_cursor: (input.cursor ?? 0) + result.items.length } : {}),

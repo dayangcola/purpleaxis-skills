@@ -264,9 +264,18 @@ async function main() {
         });
         return;
       }
+      const prev = readJsonSafe(credentialsPath(), null);
+      const preserved =
+        prev && prev.profile_id === payload.data.profile_id
+          ? {
+              ...(Array.isArray(prev.learning_keys) ? { learning_keys: prev.learning_keys } : {}),
+              ...(typeof prev.learning_origin === "string" ? { learning_origin: prev.learning_origin } : {}),
+            }
+          : {};
       writeJsonAtomic(
         credentialsPath(),
         {
+          ...preserved,
           access_token: payload.data.access_token,
           profile_id: payload.data.profile_id,
           scopes: payload.data.scopes,
