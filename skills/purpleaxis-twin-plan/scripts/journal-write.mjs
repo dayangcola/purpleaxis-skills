@@ -12,10 +12,16 @@ const only = (value, keys) => isObject(value) && Object.keys(value).every((k) =>
 const refs = (v) => Array.isArray(v) && v.every(ref);
 
 function apply(request, role) {
+  const validOperationId = (v) => text(v) && /^[a-zA-Z0-9_-]{1,96}$/.test(v);
+  check(
+    validOperationId(request?.operation_id),
+    "INVALID_REQUEST",
+    "operation_id 仅允许 1–96 位英文字母、数字、下划线或短横线，不含空格。",
+  );
   check(
     shape(request, {
       contract: (v) => v === "pa.local.v2",
-      operation_id: (v) => text(v) && /^[a-zA-Z0-9_-]{1,96}$/.test(v),
+      operation_id: validOperationId,
       expected: refs,
       changes: (v) => Array.isArray(v) && v.length > 0 && v.every(isObject),
     }),
@@ -103,8 +109,34 @@ function apply(request, role) {
         check(text(fields.summary));
         if (fields.corrects) resolve(fields.corrects, ["evidence"]);
         // A reprint is the same source, even if the URL and wording changed.
-        const { reprint_of, ...evidence } = fields;
-        const identity = fields.original_source_id ?? fields.source_ref;
+        const { reprint_of, practice, ...evidence } = fields;
+        check(!String(evidence.source_ref).startsWith("pa.practice.v1:"), "INVALID_LINK");
+        if (practice !== undefined) {
+          check(shape(practice, { source: ref, role: (r) => ["self", "peer", "host"].includes(r) }));
+          check(
+            !reprint_of &&
+              !fields.source_ref &&
+              !fields.original_source_id &&
+              fields.verification === "not_independently_verified" &&
+              fields.source_kind === (practice.role === "host" ? "other" : "user_excerpt"),
+            "INVALID_LINK",
+          );
+          resolve(target, ["research"]);
+          const record = resolve(practice.source, ["lesson", "experiment", "run"]);
+          if (record.kind === "run") {
+            resolve(current(record).target, ["experiment"]);
+            check(practice.role === (current(record).source === "host_receipt" ? "host" : "self"), "INVALID_LINK");
+          }
+          // Encode a reference, never the exercise text. Existing v2 archives accept source_ref.
+          evidence.source_ref = [
+            "pa.practice.v1",
+            practice.role,
+            record.id,
+            practice.source.revision,
+            digest(JSON.stringify(current(record))),
+          ].join(":");
+        }
+        const identity = evidence.original_source_id ?? evidence.source_ref;
         check(identity === undefined || text(identity));
         const fingerprint = digest(
           JSON.stringify([
@@ -129,8 +161,17 @@ function apply(request, role) {
           (r) =>
             r.kind === "evidence" && same(current(r).target, target) && current(r).fingerprint === fingerprint,
         );
-        if (prior) duplicates.push(pointer(prior));
-        else add("evidence", data);
+        if (prior) {
+          check(
+            !practice ||
+              (current(prior).summary === data.summary &&
+                current(prior).effect === data.effect &&
+                JSON.stringify(current(prior).open_items) === JSON.stringify(data.open_items)),
+            "PRACTICE_CONFLICT",
+            "该来源已有不同摘要，请核对原证据后使用 corrects。",
+          );
+          duplicates.push(pointer(prior));
+        } else add("evidence", data);
       } else if (op === "review") {
         const record = resolve(target, ["research", "plan"], true);
         const source = record.versions[target.revision - 1];

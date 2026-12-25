@@ -4,6 +4,7 @@ import { shape, normalize } from "./journal-schema.mjs";
 import { load, check, hash, text, validRefs } from "./learning-store.mjs";
 
 const topics = [
+  ["策略与回测", /回测|换样本|样本外|交易成本|滑点|均线|backtest/i],
   ["客户与续约", /续约|续费|留存|使用量|流失率|复购|renewal|retention/i],
   ["订单与交付", /订单|签约|交付|合同|验收|履约|backlog/i],
   ["盈利与回款", /应收|现金流|回款|扣非|利润|现金转换|cash flow/i],
@@ -30,11 +31,17 @@ function independent(rows, data) {
     contents = new Set();
   for (const r of rows) {
     const root = roots.get(r.family);
-    if (!root || cases.has(r.family) || (r.kind === "review" && r.fields.basis === "unknown")) continue;
+    if (
+      !root ||
+      !data.practice.independent(r.family) ||
+      cases.has(data.practice.group(r.family)) ||
+      (r.kind === "review" && r.fields.basis === "unknown")
+    )
+      continue;
     const subject = compact(root.fields.subject),
       body = signature(r);
     if (!subject || !body || subjects.has(subject) || contents.has(body)) continue;
-    cases.add(r.family);
+    cases.add(data.practice.group(r.family));
     subjects.add(subject);
     contents.add(body);
   }
@@ -59,8 +66,7 @@ export function distill(data, input) {
     : data.rows.filter(
         (r) =>
           eligible(r) &&
-          (!input.query ||
-            normalize(Object.values(r.fields).flat().join(" ")).includes(normalize(input.query))),
+          (!input.query || normalize(Object.values(r.fields).flat().join(" ")).includes(normalize(input.query))),
       );
   const groups = new Map();
   for (const row of rows) {
@@ -109,7 +115,7 @@ export function growth(data, input) {
   const conflict = family.some((r) => r.kind === "evidence" && r.fields.effect === "contradicts");
   for (const item of data.latest.values()) {
     const state = data.status(item);
-    if (state.state === "current") continue;
+    if (["current", "paused"].includes(state.state)) continue;
     if (
       item.related.some((ref) => data.byRef.get(ref)?.family === anchor.family) ||
       item.related.some((ref) => data.previousFamily.get(ref) === anchor.family)
@@ -118,38 +124,57 @@ export function growth(data, input) {
     }
   }
   result.counterevidence = conflict;
-  if (anchor.kind === "evidence" || conflict || result.revisit.length) return result;
+  if (conflict || result.revisit.length || !data.practice.independent(anchor.family)) return result;
+  if (anchor.kind === "evidence" && anchor.practice_role !== "self") return result;
+  const seed = anchor.kind === "evidence" ? root : anchor;
   const disputed = new Set(
     data.rows.filter((r) => r.kind === "evidence" && r.fields.effect === "contradicts").map((r) => r.family),
   );
   const usable = data.rows.filter(
-    (r) => eligible(r) && r.fields.basis !== "unknown" && !disputed.has(r.family),
+    (r) =>
+      eligible(r) &&
+      data.practice.independent(r.family) &&
+      r.fields.basis !== "unknown" &&
+      !disputed.has(r.family),
   );
   const subjects = new Map(
     usable.filter((r) => r.kind === "research").map((r) => [r.family, compact(r.fields.subject)]),
   );
   const topicsFor = (r) => topics.filter(([, re]) => re.test(signature(r))).map(([name]) => name);
-  for (const topic of topicsFor(anchor)) {
+  for (const topic of topicsFor(seed)) {
     const related = usable.filter((r) => topicsFor(r).includes(topic));
-    const others = related.filter((r) => r.family !== anchor.family);
+    const others = related.filter(
+      (r) =>
+        r.family !== anchor.family &&
+        (!anchor.practice_role ||
+          normalize(data.rows.find((v) => v.family === r.family && v.kind === "research")?.fields.scope ?? "") ===
+            normalize(root.fields.scope)),
+    );
     const peers = others.filter(
       (r) =>
         subjects.get(r.family) &&
         subjects.get(r.family) !== subjects.get(anchor.family) &&
-        signature(r) !== signature(anchor),
+        signature(r) !== signature(seed),
     );
     if (!peers.length) continue;
     const seen = new Set([subjects.get(anchor.family)]),
-      contents = new Set([signature(anchor)]);
-    const refs = [anchor.ref];
+      contents = new Set([signature(seed)]);
+    const refs = [seed.ref];
+    const groups = new Set([data.practice.group(seed.family)]);
     for (const peer of peers) {
-      if (seen.has(subjects.get(peer.family)) || contents.has(signature(peer))) continue;
+      if (
+        groups.has(data.practice.group(peer.family)) ||
+        seen.has(subjects.get(peer.family)) ||
+        contents.has(signature(peer))
+      )
+        continue;
+      groups.add(data.practice.group(peer.family));
       seen.add(subjects.get(peer.family));
       contents.add(signature(peer));
       refs.push(peer.ref);
       if (refs.length === 12) break;
     }
-    result.candidates.push({ topic, refs, stage: "compare" });
+    if (refs.length > 1) result.candidates.push({ topic, refs, stage: "compare" });
   }
   return result;
 }
@@ -165,6 +190,11 @@ export function bindTeaching(sources, publication) {
     !support.some((r) => r.kind === "review" && r.fields.basis === "unknown"),
     "REVIEW_REQUIRED",
     "来源未明的复盘只能作为待核实线索。",
+  );
+  check(
+    rows.every((r) => !data.practice.stale.has(r.family)),
+    "REVIEW_REQUIRED",
+    "练习依据已变化，请先复核。",
   );
   const count = independent(support, data);
   check(

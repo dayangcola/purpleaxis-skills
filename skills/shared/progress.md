@@ -2,9 +2,11 @@
 
 只在用户要求保存时写本机。所有示例均为虚构，使用当前包的绝对路径。两个命令都接收标准输入的单个 JSON 对象，也可加 `--file <文件.json>`。
 
+续做时先核对当前版本，只给一个下一步。反证未解决先验证反证；仅有代跑请本人亲自改一个条件重跑；已完成就按 next_step 进入下一次对照。不要重复出已答过的题。区分本人解释和操作自述、同伴转述、助手实跑及待核实项。有多条同名练习时请本人选，不按标题合并。经本人允许将练习沉淀到研究时交给 Twin Plan，按其 references/growth.md 绑定实际编号和版本。只要求保存练习时不扩展范围。
+
 先用 `node <skill-dir>/scripts/workspace-status.mjs context` 查询。例如 `{"kind":"lesson","subject":"读公告"}`，省略主题可看类型索引。多条时让用户选，按 `next_offset` 继续传 `offset`。按编号查询用 `{"record_id":"记录编号","revision":1}`，不传版本取当前版。历史结果只在对应版本的 `related` 中。
 
-保存用 `node <skill-dir>/scripts/journal.mjs apply`。每次新操作传唯一编号，原样重试复用编号。仅 `local=committed` 表示本机提交成功。没有上传或设置提醒。旧档案、冲突或写入失败按入口的本地记录兼容规则处理。
+保存用 `node <skill-dir>/scripts/journal.mjs apply`。每次新操作传唯一 operation_id，只用 1–96 位英文字母、数字、下划线或短横线，不含空格。原样重试复用编号。仅 `local=committed` 表示本机提交成功。没有上传或设置提醒。旧档案、冲突或写入失败按入口的本地记录兼容规则处理。
 
 ```json
 {"contract":"pa.local.v2","operation_id":"demo-lesson-1","expected":[],"changes":[

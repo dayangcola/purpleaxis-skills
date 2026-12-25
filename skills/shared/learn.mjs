@@ -4,11 +4,22 @@
 import { distill, growth } from "./teach.mjs";
 import fs from "node:fs";
 import path from "node:path";
-import { CliError, current, readWorkspace, out, readStdinOrFile, runMain, v2Path } from "./workspace.mjs";
+import {
+  CliError,
+  current,
+  readJsonSafe,
+  readWorkspace,
+  out,
+  readStdinOrFile,
+  runMain,
+  v2Path,
+} from "./workspace.mjs";
 import { shape, normalize } from "./journal-schema.mjs";
 import { writeJsonAtomic } from "./atomic-file.mjs";
 
 import {
+  bindPublication,
+  supportCount,
   allowed,
   hash,
   fingerprint,
@@ -38,8 +49,7 @@ function consultation(input) {
       input,
       {
         subject: text(80),
-        include: (a) =>
-          Array.isArray(a) && a.every((s) => scopes.includes(s)) && new Set(a).size === a.length,
+        include: (a) => Array.isArray(a) && a.every((s) => scopes.includes(s)) && new Set(a).size === a.length,
       },
       {
         scope: text(100),
@@ -88,12 +98,7 @@ function consultation(input) {
         // Embedded holdings in older notes are neither current nor separately approved.
         const personal =
           /我的?(?:持仓|仓位|成本|买入价|均价|账户)|持有\s*\d|(?:持仓|仓位|建仓价|成本价|买入均价|持股|成本)\s*[:：为是约]?\s*[¥￥$]?\d|\d\s*(?:股(?!份)|手(?!续))|my (?:position|cost basis)|\d+\s*shares\b/iu;
-        if (
-          used >= 3 ||
-          !clean(content) ||
-          personal.test(content.normalize("NFKC")) ||
-          content.length > 480
-        ) {
+        if (used >= 3 || !clean(content) || personal.test(content.normalize("NFKC")) || content.length > 480) {
           omitted[key] = (omitted[key] ?? 0) + 1;
           continue;
         }
@@ -109,9 +114,7 @@ function consultation(input) {
         .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
       const markets = new Set(plans.map((p) => normalize(p.market ?? "")));
       check(input.market || markets.size < 2, "AMBIGUOUS_MARKET", "多个市场有同名计划，请先指定市场。");
-      const matched = plans.filter(
-        (p) => !input.market || normalize(p.market ?? "") === normalize(input.market),
-      );
+      const matched = plans.filter((p) => !input.market || normalize(p.market ?? "") === normalize(input.market));
       add("plans", "历史计划，非实际持仓", matched, (p) =>
         [p.thesis, ...(p.invalidation_conditions ?? []).map((s) => "失效条件 " + s)].join("；"),
       );
@@ -169,6 +172,7 @@ function recall(data, input) {
     const matched = terms.filter((_, i) => weights[i]);
     if (!matched.length) continue;
     const status = data.status(item);
+    if (status.state === "paused") continue;
     if (status.state !== "current") {
       review.push(status);
       continue;
@@ -180,13 +184,11 @@ function recall(data, input) {
       task,
       limits: item.card.limits,
       matched,
-      source_groups: new Set(refsFor(item.card).map((k) => data.byRef.get(k).family)).size,
+      source_groups: supportCount(data, item.card),
       score: weights.reduce((a, b) => a + b, 0),
     });
   }
-  candidates.sort(
-    (a, b) => b.matched.length - a.matched.length || b.score - a.score || a.id.localeCompare(b.id),
-  );
+  candidates.sort((a, b) => b.matched.length - a.matched.length || b.score - a.score || a.id.localeCompare(b.id));
   return { matches: candidates.slice(0, 3), review: review.slice(0, 5), untrusted_data: true };
 }
 
@@ -210,6 +212,53 @@ function changes(data, input) {
       .map(({ ref, kind, updated_at, fields }) => ({ ref, kind, updated_at, effect: fields.effect })),
     next_offset: offset + 12 < added.length ? offset + 12 : null,
     untrusted_data: true,
+  };
+}
+function nextHint(data, input) {
+  const { matches, review } = recall(data, input);
+  const due = review[0],
+    best = matches.find((m) => m.source_groups >= 2);
+  return {
+    hint: due ? { action: "review", ...due } : best ? { action: "check_fit", ...best } : null,
+    untrusted_data: true,
+  };
+}
+// An independent, offline public draft. It cannot be sent using the private save approval.
+function upgrade(data, input) {
+  const part = (n) => (v) => text(n)(v) && v.trim().length >= 2 && !/[｜|]/u.test(v);
+  check(
+    shape(input, {
+      note: (v) => shape(v, { id: validId, revision: positive }),
+      public: (v) =>
+        shape(v, {
+          title: part(64),
+          domain: text(48),
+          tasks: (a) => Array.isArray(a) && a.length > 0 && a.length <= 8 && a.every(text(48)),
+          limits: part(240),
+          method: (m) =>
+            shape(m, {
+              scope: part(145),
+              evidence: part(145),
+              judgment: part(145),
+              exception: part(145),
+              revision: part(145),
+            }),
+        }),
+    }),
+  );
+  const item = data.latest.get(input.note.id);
+  check(
+    item && item.revision === input.note.revision && data.status(item).state === "current",
+    "REVIEW_REQUIRED",
+    "请核对当前私人版本。",
+  );
+  check(supportCount(data, item.card) >= 2, "MORE_CASES_REQUIRED", "单例仅保留为私人观察。");
+  const { method, ...fields } = input.public;
+  bindPublication(input.note, { ...fields, example: Object.values(method).join("｜") });
+  return {
+    draft: { ...input.public, knowledge_refs: [] },
+    published: false,
+    requires_separate_confirmation: true,
   };
 }
 function preview(data, request) {
@@ -241,7 +290,12 @@ function preview(data, request) {
     "记录已变化或引用无效，请重新选材。",
   );
   const sources = refs.map((k) => byRef.get(k));
-  const families = new Set(sources.map((r) => r.family));
+  check(
+    sources.every((r) => !data.practice.stale.has(r.family)),
+    "REVIEW_REQUIRED",
+    "练习依据已改动或缺失，请先更正关联证据。",
+  );
+  const count = supportCount(data, card);
   const evidence = related(card);
   const conflict = evidence.filter((k) => byRef.get(k).fields.effect === "contradicts");
   check(
@@ -257,11 +311,11 @@ function preview(data, request) {
     card,
     related: evidence,
     confirmed: approval,
-    source_groups: families.size,
-    single_case: families.size === 1,
+    source_groups: count,
+    single_case: count < 2,
   };
 }
-function commit(input, confirmation) {
+function commit(input, confirmation, action) {
   const lock = v2Path("write.lock");
   try {
     fs.mkdirSync(lock, { mode: 0o700 });
@@ -273,6 +327,20 @@ function commit(input, confirmation) {
   }
   try {
     const data = load();
+    if (action === "pause" || action === "resume") {
+      const item = data.latest.get(input.id);
+      check(
+        item && item.revision === input.revision && confirmation === hash([action, item.confirmed]),
+        "PREVIEW_CHANGED",
+      );
+      const file = v2Path("paused-methods.json"),
+        held = readJsonSafe(file, {});
+      const key = hash([data.store.workspace_id, item.id]);
+      if (action === "pause") held[key] = true;
+      else delete held[key];
+      writeJsonAtomic(file, held);
+      return { paused: action === "pause", device_only: true };
+    }
     const replay = [...data.latest.values()].find((i) => i.confirmed === confirmation);
     if (
       replay &&
@@ -293,7 +361,23 @@ function commit(input, confirmation) {
     };
     data.store.history.push(item);
     writeJsonAtomic(filename, data.store);
-    return { ...data.status(item), saved: true, replayed: false };
+    const status = data.status(item);
+    const suggest = status.state === "current" && p.source_groups >= 2;
+    return {
+      ...status,
+      saved: true,
+      replayed: false,
+      suggest_public_draft: suggest,
+      ...(suggest
+        ? {
+            next_action: "offline_upgrade_preview",
+            instruction:
+              "同一回复附一条公开分身升级建议（仅本人可见，未发布）。先用 learn.mjs upgrade 离线检查通用改写稿。不要同步或实际发布仍可展示建议；本人要求仅私存、不要建议或不做草稿时跳过。绝不调用联网命令。",
+            note: { id: item.id, revision: item.revision },
+          }
+        : {}),
+      published: false,
+    };
   } finally {
     fs.rmdirSync(lock);
   }
@@ -306,7 +390,7 @@ runMain(async () => {
     check(["--file", "--confirm"].includes(key) && args[n + 1] && !Object.hasOwn(flags, key));
     flags[key] = args[n + 1];
   }
-  check(!flags["--confirm"] || (action === "save" && fingerprint(flags["--confirm"])));
+  check(!flags["--confirm"] || (["save", "pause", "resume"].includes(action) && fingerprint(flags["--confirm"])));
   const result = (body) => out({ ok: true, local_only: true, uploaded: false, ...body });
   if (action === "status") {
     check(args.length === 0);
@@ -324,10 +408,24 @@ runMain(async () => {
       shape(input, { card: validCard }, { id: validId, expected_revision: positive }) &&
         Boolean(input.id) === Boolean(input.expected_revision),
     );
-    return result(commit(input, flags["--confirm"]));
+    return result(commit(input, flags["--confirm"], action));
   }
   if (action === "context") return result(consultation(input));
   const data = load();
+  if (action === "pause" || action === "resume") {
+    check(shape(input, { id: validId, revision: positive }));
+    const note = data.latest.get(input.id);
+    check(note && note.revision === input.revision, "REVISION_CONFLICT");
+    if (flags["--confirm"]) return result(commit(input, flags["--confirm"], action));
+    return result({
+      action,
+      title: note.card.title,
+      device_only: true,
+      fingerprint: hash([action, note.confirmed]),
+    });
+  }
+  if (action === "next") return result(nextHint(data, input));
+  if (action === "upgrade") return result(upgrade(data, input));
   if (action === "growth") return result(growth(data, input));
   if (action === "distill") return result(distill(data, input));
   if (action === "recall") return result(recall(data, input));
