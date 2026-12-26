@@ -109,8 +109,20 @@ function apply(request, role) {
         check(text(fields.summary));
         if (fields.corrects) resolve(fields.corrects, ["evidence"]);
         // A reprint is the same source, even if the URL and wording changed.
-        const { reprint_of, practice, ...evidence } = fields;
-        check(!String(evidence.source_ref).startsWith("pa.practice.v1:"), "INVALID_LINK");
+        const { reprint_of, practice, collaboration, ...evidence } = fields;
+        check(!/^pa\.(practice|joint)\.v1:/.test(String(evidence.source_ref)), "INVALID_LINK");
+        if (collaboration !== undefined) {
+          check(shape(collaboration, {
+            task_id: (v) => typeof v === "string" && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(v),
+            role: (v) => ["self", "peer", "host"].includes(v),
+          }));
+          check(practice === undefined && !reprint_of && !fields.source_ref && !fields.original_source_id &&
+            fields.verification === "not_independently_verified" &&
+            fields.source_kind === (collaboration.role === "host" ? "other" : "user_excerpt"), "INVALID_LINK");
+          resolve(target, ["research"]);
+          // Store no service identifier, peer name or remote task payload. One task across revisions.
+          evidence.source_ref = ["pa.joint.v1", collaboration.role, digest(collaboration.task_id)].join(":");
+        }
         if (practice !== undefined) {
           check(shape(practice, { source: ref, role: (r) => ["self", "peer", "host"].includes(r) }));
           check(
@@ -163,7 +175,7 @@ function apply(request, role) {
         );
         if (prior) {
           check(
-            !practice ||
+            (!practice && !collaboration) ||
               (current(prior).summary === data.summary &&
                 current(prior).effect === data.effect &&
                 JSON.stringify(current(prior).open_items) === JSON.stringify(data.open_items)),

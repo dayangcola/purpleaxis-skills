@@ -28,3 +28,13 @@ source 可指向 lesson、experiment 或 run。run 还需把所属 experiment �
 ```
 3. upgrade 无上传权限。只有用户另行要求发布时才按[公开流程](network.md)用 share 绑定同版 note 和当前分身，以空 knowledge_refs 为默认，完整展示脱敏稿、使用范围、影响，再次确认该版才能提交。禁止自行切换 publish 绕过检查。私人修订不自动替换或撤下公开版。
 4. 本人要求在本机暂停或恢复复用时，`learn.mjs pause` 或 `resume` 传 id、revision，预览后经明确确认用原输入和 --confirm 指纹执行。本机暂停不备份，不影响公开版。恢复后仍须复核失效依据。
+
+## 共同研究的私人复盘
+
+本人明确要记录后，先确认自己的研究对象和一段脱敏总结。按现有研究流程保存或选中本人 research，取最新版本放入 expected。给 journal.mjs apply 的 append_evidence 使用下面的结构。task_id 取此次 tasks 返回的实际编号，只在本机生成来源指纹，严禁把合作方身份、联系方式、原始问题、客户材料或公开授权复制进研究。
+
+```json
+{"op":"append_evidence","target":{"record_id":"个人研究编号","revision":1},"collaboration":{"task_id":"共同任务编号","role":"self"},"source_kind":"user_excerpt","verification":"not_independently_verified","summary":"我用同一区间重跑并逐笔复核成交日。","effect":"neutral","open_items":["滑点仍待检验"]}
+```
+
+本人实际操作用 self，同行观点用 peer，二者的 source_kind 为 user_excerpt。助手代做用 host 和 other。都按未独立核实记录，分角色写，不与 practice 混用。同一任务多次引用只算一个来源。修订用 corrects 指向前一份证据。只有他人意见或助手代做时不归纳为本人经验。未完成也可记个人观察，不声称对方已认可。保存不触发发布，私人归纳和公开分身升级各自单独确认。

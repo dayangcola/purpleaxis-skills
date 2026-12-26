@@ -55,6 +55,19 @@ function practiceIndex(state, records, rows, byRecord) {
     const row = byRecord.get(record.id);
     if (row?.kind !== "evidence") continue;
     const value = current(record).source_ref;
+    if (value?.startsWith("pa.joint.v1:")) {
+      const match = /^pa\.joint\.v1:(self|peer|host):([0-9a-f]{64})$/.exec(value);
+      if (!match) {
+        stale.add(row.family);
+        continue;
+      }
+      row.practice_role = match[1];
+      if (!roles.has(row.family)) roles.set(row.family, new Set());
+      roles.get(row.family).add(match[1]);
+      const root = group(row.family), other = group("joint:" + match[2]);
+      if (root !== other) parents.set(other, root);
+      continue;
+    }
     if (!value?.startsWith("pa.practice.v1:")) continue;
     const [, role, id, version, checksum, ...extra] = value.split(":");
     const source = records.get(id);
@@ -274,7 +287,7 @@ export function bindPublication(note, publication) {
   ];
   const serialized = fields.join(" ").normalize("NFKC");
   check(
-    !/@|https?:|微信|电话|邮箱|账号|身份证|持仓|我的成本|私钥|验证码|助记词|\d{7,}|(?:lesson|run|experiment)_|pa\.practice\.v1:|0x[a-f0-9]{40}/iu.test(
+    !/@|https?:|微信|电话|邮箱|账号|身份证|持仓|我的成本|私钥|验证码|助记词|\d{7,}|(?:lesson|run|experiment)_|pa\.(?:practice|joint)\.v1:|0x[a-f0-9]{40}/iu.test(
       serialized,
     ),
     "PRIVATE_CONTENT",

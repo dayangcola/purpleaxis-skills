@@ -19,10 +19,10 @@ const check = (ok, why = "请核对操作名称、参数和输入字段。") => 
 const errors = {
   INTRO_OFFLINE: "真人介绍尚不可用，请稍后重试。",
   INTRO_WAITING: "双方尚未完成有效授权，或邮箱已变更。请本人重新确认。",
-  INTRO_CHANGED: "名片、申请或邮箱状态已变更，请重新核对。",
+  INTRO_CHANGED: "内容或状态已变化，请重新读取后核对。暂停的需求仅在本人明确要求时恢复公开。",
   INTRO_VERIFY: "请先验证账号邮箱。",
   INTRO_DUPLICATE: "已有进行中的申请，或仍在婉拒冷却期。",
-  INTRO_LIMIT: "已达名片或当日申请上限。",
+  INTRO_LIMIT: "已达名片、作品、公开需求或当日申请上限。",
   INTRO_INVALID: "请检查内容，去掉联系方式、外链和报价。",
   INTRO_UNAVAILABLE: "该对象不可用或无权访问。",
   INVALID_AGENT_TOKEN: "真人介绍登录已失效，请重新连接。",
@@ -57,7 +57,95 @@ function topic(value) {
   check(typeof value === "string" && /^[a-z0-9][a-z0-9_-]{1,31}$/.test(value));
   return value;
 }
+function creationKey(input) {
+  if (input.version !== 0) {
+    check(input.key === undefined && !!input.id);
+    return {};
+  }
+  check(input.id === undefined);
+  const key = input.key ?? randomUUID();
+  check(typeof key === "string" && uuid.test(key));
+  return { key };
+}
+const taskWarnings = {
+  "task-invite": "仅向这位已接受联系的伙伴发送分工和完成标准。邀请七天有效，无需交换邮箱。",
+  "task-accept": "接受分工，开始共同研究。没有公开或邮箱授权。",
+  "task-decline": "婉拒这次任务，保留原有联系。",
+  "task-exit": "关闭未完成的共同任务，保留原有联系。",
+  "task-submit": "双方可见。提交或更正会清空上一版确认和所有相关公开授权。",
+  "task-confirm": "确认这一版成果和双方贡献。两人均确认后完成，仍不公开。",
+  "task-return": "把修改意见交给对方，清空已有确认。重新提交后双方再核对。",
+  "task-erase": "删除双方共享的任务、成果和贡献展示，无法恢复。不会删除个人复盘。",
+  "task-report": "提交举报并撤下相关展示。只提交举报类别，不附私人正文。",
+  "honor-offer": "同意在指定位置展示这句贡献，仍需合作方确认。每个位置单独授权。",
+  "honor-approve": "同意对方在指定位置公开这句贡献。不会公开你的身份或共同研究正文。",
+  "honor-revoke": "撤回这一处展示及双方授权。恢复须重新申请。",
+};
+function taskPayload(command, input) {
+  const id = (value) => {
+    check(typeof value === "string" && uuid.test(value));
+    return value;
+  };
+  function shared(value, max, min = 2) {
+    const v = text(value, min, max);
+    check(!/身份证|助记词|私钥|验证码|我的持仓|我的仓位|客户名单|账号密码|收益保证|保证收益/u.test(v));
+    return v;
+  }
+  function work(value) {
+    if (value === null) return null;
+    fields(value, ["kind", "fact", "basis"]);
+    check(["method", "evidence", "correction", "counterexample", "adoption", "reproduction"].includes(value.kind));
+    if (["adoption", "reproduction"].includes(value.kind)) check(value.basis);
+    return { kind: value.kind, fact: shared(value.fact, 160),
+      ...(value.basis !== undefined ? { basis: shared(value.basis, 160) } : {}) };
+  }
+  const key = id(input.key ?? randomUUID());
+  if (command === "task-invite") {
+    fields(input, ["key", "intro_id", "brief"]);
+    const b = input.brief;
+    fields(b, ["question", "initiator", "partner", "deliverable"]);
+    return { key, intro_id: id(input.intro_id), brief: {
+      question: shared(b.question, 200, 4), initiator: shared(b.initiator, 100),
+      partner: shared(b.partner, 100), deliverable: shared(b.deliverable, 140),
+    } };
+  }
+  check(Number.isSafeInteger(input.version) && input.version > 0 && input.version < 2147483647);
+  const data = { key, id: id(input.id), version: input.version };
+  if (command === "task-submit") {
+    const r = input.result;
+    fields(r, ["outcome", "disagreement", "initiator", "partner"]);
+    data.result = { outcome: shared(r.outcome, 360, 4),
+      ...(r.disagreement !== undefined ? { disagreement: shared(r.disagreement, 180) } : {}),
+      initiator: work(r.initiator), partner: work(r.partner) };
+  } else if (command === "task-return") {
+    data.reason = shared(input.reason, 160);
+  } else if (command === "task-report") {
+    check(["spam", "privacy", "impersonation", "harassment", "misleading", "other"].includes(input.reason));
+    data.reason = input.reason;
+  } else if (command === "honor-offer") {
+    check(["card", "case", "twin"].includes(input.placement));
+    data.placement = input.placement;
+    data.target_id = id(input.target_id);
+    data.target_label = shared(input.target_label, 80, 1);
+    data.sentence = shared(input.sentence, 100, 4);
+  } else if (command === "honor-approve" || command === "honor-revoke") {
+    data.grant_id = id(input.grant_id);
+  }
+  fields(input, Object.keys(data));
+  return data;
+}
 function prepare(command, input) {
+  if (command === "tasks") {
+    fields(input, ["cursor", "id"]);
+    if (input.id !== undefined) {
+      check(typeof input.id === "string" && uuid.test(input.id) && !input.cursor);
+      return ["GET", "tasks?id=" + input.id];
+    }
+    return ["GET", "tasks?cursor=" + (input.cursor ?? 0)];
+  }
+  if (Object.hasOwn(taskWarnings, command)) {
+    return ["POST", "tasks", { action: command, ...taskPayload(command, input) }];
+  }
   if (command === "find") {
     fields(input, ["topic", "mode", "tags", "stage", "cursor"]);
     check(modes.includes(input.mode) && stages.includes(input.stage ?? ""));
@@ -103,6 +191,7 @@ function prepare(command, input) {
   if (command === "case-save") {
     fields(input, [
       "id",
+      "key",
       "card_id",
       "title",
       "problem_solved",
@@ -127,6 +216,7 @@ function prepare(command, input) {
       "PUT",
       "cases",
       {
+        ...creationKey(input),
         ...(input.id ? { id: input.id } : {}),
         card_id: input.card_id,
         title: text(input.title, 2, 40),
@@ -142,11 +232,25 @@ function prepare(command, input) {
     ];
   }
   if (command === "need-save") {
-    fields(input, ["id", "topic", "mode", "alias", "problem_summary", "expected_help", "what_i_offer", "tags", "status", "version"]);
-    const status = input.status ?? "open";
+    fields(input, [
+      "id",
+      "key",
+      "topic",
+      "mode",
+      "alias",
+      "problem_summary",
+      "expected_help",
+      "what_i_offer",
+      "tags",
+      "status",
+      "resume",
+      "version",
+    ]);
+    const status = input.version === 0 && input.status === undefined ? "open" : input.status;
     check(
       modes.includes(input.mode) &&
-        ["open", "paused"].includes(status) &&
+        (status === undefined || ["open", "paused"].includes(status)) &&
+        (input.resume === undefined || (input.resume === true && input.version > 0 && status === "open")) &&
         Number.isSafeInteger(input.version) &&
         input.version >= 0 &&
         (!input.id || (typeof input.id === "string" && uuid.test(input.id))),
@@ -155,6 +259,7 @@ function prepare(command, input) {
       "PUT",
       "needs",
       {
+        ...creationKey(input),
         ...(input.id ? { id: input.id } : {}),
         topic: topic(input.topic),
         mode: input.mode,
@@ -163,7 +268,8 @@ function prepare(command, input) {
         expected_help: text(input.expected_help, 2, 180),
         what_i_offer: input.what_i_offer ? text(input.what_i_offer, 2, 160) : "",
         tags: tags(input.tags),
-        status,
+        ...(status === undefined ? {} : { status }),
+        ...(input.resume ? { resume: true } : {}),
         version: input.version,
       },
     ];
@@ -318,7 +424,7 @@ export async function people(argv, request = online) {
     check(!existsSync(account), "请先退出已连接的真人介绍账号。");
     return personal(async (ask) => {
       const address = await email(ask);
-      check((await ask("允许本机管理真人名片、申请和回复？不会自动交换邮箱或付费。输入 YES 确认：")) === "YES");
+      check((await ask("允许本机管理真人名片、申请、共同研究和贡献展示？不会自动公开、交换邮箱或付费。输入 YES 确认：")) === "YES");
       const nonce = randomBytes(16).toString("hex");
       const session = await request(connect + "start", "POST", {
         purpose: "people",
@@ -414,11 +520,12 @@ export async function people(argv, request = online) {
     );
     options[flags[i]] = flags[i + 1];
   }
-  check(!options["--cursor"] || command === "list");
+  const paged = command === "list" || command === "tasks";
+  check(!options["--cursor"] || paged);
   const input =
     command === "mine" || command === "cases" || command === "needs"
       ? {}
-      : command === "list" && !options["--file"]
+      : paged && !options["--file"]
         ? { cursor: Number(options["--cursor"] ?? 0) }
         : await readStdinOrFile(options["--file"], 8192);
   check(
@@ -431,20 +538,33 @@ export async function people(argv, request = online) {
   const confirm = options["--confirm"];
   if (method !== "GET" && command !== "find" && command !== "opportunities") {
     const fingerprint = digest(JSON.stringify([token, method, path, body]));
+    if (!confirm && path === "tasks") {
+      const { action, ...normalized } = body;
+      const preview = { status: "preview", action, input: normalized, confirm: fingerprint, warning: taskWarnings[action] };
+      // A decision preview includes exactly what the person would be accepting. No peer content in the write.
+      if (["honor-approve", "task-confirm", "task-accept"].includes(action)) {
+        const rows = await request(root + "tasks?id=" + body.id, "GET", undefined, token);
+        const item = rows.items.find((t) => t.id === body.id);
+        if (item) check(item.version === body.version, "任务版本已变化，请重新查看。");
+        preview.untrusted_public_data = true;
+        preview.review = action === "honor-approve"
+          ? item?.honors.find((g) => g.grant_id === body.grant_id)
+          : action === "task-confirm" ? item?.result : item?.brief;
+        if (!preview.review) throw new CliError("INTRO_UNAVAILABLE", errors.INTRO_UNAVAILABLE);
+      }
+      return preview;
+    }
     if (!confirm)
       return {
         status: "preview",
         action: command,
-        input: command === "send" ? body : command === "respond" ? { id: input.id, ...body } : input,
+        input: ["send", "case-save", "need-save"].includes(command)
+          ? body
+          : command === "respond"
+            ? { id: input.id, ...body }
+            : input,
         confirm: fingerprint,
-        warning:
-          command === "remove"
-            ? "删除这张名片（及其挂载作品）并取消待处理的申请。已接受的联系需要单独结束。"
-            : command === "card"
-              ? "保存将取消此名片待处理的申请。"
-              : command === "need-close"
-                ? "关闭需求单并取消尚未处理的响应。"
-                : "本人确认后才执行，不交换邮箱。",
+        warning: previewWarning(command, body),
       };
     check(confirm === fingerprint, "账号或操作内容有变化，请重新预览。");
   } else check(!confirm);
@@ -475,6 +595,22 @@ export async function people(argv, request = online) {
     ...(command === "end" ? { next: "如果已交流，问一句对方哪点值得验证。只在本人要求后保存复盘。" } : {}),
     ...(result.more ? { next_cursor: (input.cursor ?? 0) + result.items.length } : {}),
   };
+}
+
+function previewWarning(command, body) {
+  if (command === "remove") return "删除这张名片（及其挂载作品）并取消待处理的申请。已接受的联系需要单独结束。";
+  if (command === "card") return "保存将取消此名片待处理的申请。";
+  if (command === "need-close") return "关闭需求单并取消尚未处理的响应。";
+  if (command === "case-save") return body.enabled ? "作品随已开启的名片公开展示。" : "作品保持不公开。";
+  if (command !== "need-save") return "本人确认后才执行，不交换邮箱。";
+  if (body.version === 0)
+    return body.status === "open" ? "公开发布 14 天，不交换邮箱。" : "暂不公开，14 天后到期。";
+  const visibility = body.resume
+    ? "恢复公开"
+    : body.status === "paused"
+      ? "暂停公开"
+      : "保留当前公开或暂停状态";
+  return visibility + "。修改会取消尚未处理的响应，不延长有效期。";
 }
 if (
   process.argv[1] &&
